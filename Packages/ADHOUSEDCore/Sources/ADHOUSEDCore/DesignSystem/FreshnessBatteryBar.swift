@@ -7,7 +7,7 @@ public struct CompactFreshnessBar: View {
     public let snapshot: TaskFreshnessSnapshot
     public var height: CGFloat
 
-    public init(snapshot: TaskFreshnessSnapshot, height: CGFloat = 9) {
+    public init(snapshot: TaskFreshnessSnapshot, height: CGFloat = 7) {
         self.snapshot = snapshot
         self.height = height
     }
@@ -15,7 +15,7 @@ public struct CompactFreshnessBar: View {
     public var body: some View {
         let barColor = theme.color(for: snapshot.stage)
         let visibleFill = max(0.08, min(1.0, snapshot.batteryFill))
-        let radius = theme.isTerminalHUD ? 3.5 : height / 2.0
+        let radius = theme.isTerminalHUD ? 3.0 : height / 2.0
 
         GeometryReader { geo in
             ZStack(alignment: .leading) {
@@ -25,7 +25,7 @@ public struct CompactFreshnessBar: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                barColor.opacity(0.84),
+                                barColor.opacity(0.86),
                                 barColor
                             ],
                             startPoint: .leading,
@@ -36,21 +36,24 @@ public struct CompactFreshnessBar: View {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .fill(
                                 LinearGradient(
-                                    colors: [Color.white.opacity(0.28), Color.clear],
+                                    colors: [Color.white.opacity(0.26), Color.clear],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
                             )
                     }
-                    .frame(width: max(height * 1.4, geo.size.width * visibleFill))
+                    .frame(width: max(height * 1.6, geo.size.width * visibleFill))
             }
             .overlay {
                 if theme.usesHardOffsetShadow {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(theme.borderInk.opacity(0.85), lineWidth: 1.5)
-                } else if theme.isTerminalHUD {
+                        .strokeBorder(theme.borderInk.opacity(0.85), lineWidth: 1.4)
+                } else {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(theme.borderInk.opacity(0.75), lineWidth: 0.9)
+                        .strokeBorder(
+                            theme.borderInk.opacity(theme.isTerminalHUD ? 0.75 : 0.45),
+                            lineWidth: 0.8
+                        )
                 }
             }
         }
@@ -79,33 +82,33 @@ public struct LargeBatteryCellGauge: View {
             HStack(spacing: 3) {
                 ForEach(0..<segmentCount, id: \.self) { index in
                     let isLit = index < activeCells
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 2.5 : 4, style: .continuous)
                         .fill(
                             isLit
                                 ? activeColor
                                 : (snapshot.stage == .needsAttentionNow && index == 0
-                                    ? activeColor.opacity(0.35)
+                                    ? activeColor.opacity(0.38)
                                     : theme.canvasSecondary)
                         )
-                        .frame(width: 11, height: 22)
+                        .frame(width: 11, height: 20)
                 }
             }
             .padding(4)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 7, style: .continuous)
                     .fill(theme.cardElevatedSurface)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 7, style: .continuous)
                     .strokeBorder(
-                        snapshot.isActionableToday ? activeColor : theme.borderInk,
-                        lineWidth: theme.usesHardOffsetShadow ? 2.0 : 1.4
+                        snapshot.isActionableToday ? activeColor.opacity(0.85) : theme.borderInk,
+                        lineWidth: theme.usesHardOffsetShadow ? 1.8 : 1.2
                     )
             )
 
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(snapshot.isActionableToday ? activeColor : theme.borderInk)
-                .frame(width: 3.5, height: 10)
+                .frame(width: 3.5, height: 9)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery \(Int(snapshot.batteryFill * 100)) percent, \(snapshot.stage.label)")

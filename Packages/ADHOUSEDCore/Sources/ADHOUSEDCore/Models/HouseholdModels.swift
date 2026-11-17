@@ -120,6 +120,8 @@ public enum ScheduleMode: String, Codable, CaseIterable, Identifiable, Sendable 
     case rollingFromLastDone
     /// Date-locked mode: tied to specific weekdays (1=Sun...7=Sat) or a day of the month (1...28).
     case fixedCalendar
+    /// Low-friction flexible window: open anytime within its cycle (e.g. once a week), never shows as overdue, and can be claimed "for taking" by either person.
+    case flexibleWhenAble
 
     public var id: String { rawValue }
 
@@ -127,6 +129,7 @@ public enum ScheduleMode: String, Codable, CaseIterable, Identifiable, Sendable 
         switch self {
         case .rollingFromLastDone: return "After Last Done"
         case .fixedCalendar: return "Specific Days"
+        case .flexibleWhenAble: return "When Able"
         }
     }
 
@@ -134,6 +137,7 @@ public enum ScheduleMode: String, Codable, CaseIterable, Identifiable, Sendable 
         switch self {
         case .rollingFromLastDone: return "Counts forward from whenever you finish it — never piles up"
         case .fixedCalendar: return "Best for fixed days like Trash Pickup or Rent"
+        case .flexibleWhenAble: return "Open anytime within its cycle (e.g. once a week) — never overdue, no per-chore nagging, up for grabs"
         }
     }
 }
@@ -818,6 +822,10 @@ public final class ChoreTask {
     public var assignedMemberIDsCSV: String
     public var currentTurnIndex: Int
 
+    // Low-friction "For Taking" / "I'll Take It" claiming state
+    public var claimedByMemberID: UUID? = nil
+    public var claimedExpiresAt: Date? = nil
+
     // 1-Tap Widget Undo Grace Window
     public var pendingUndoCompletionID: UUID?
     public var pendingUndoExpiresAt: Date?
@@ -849,6 +857,8 @@ public final class ChoreTask {
         assignmentMode: AssignmentMode = .anyone,
         assignedMemberIDs: [UUID] = [],
         currentTurnIndex: Int = 0,
+        claimedByMemberID: UUID? = nil,
+        claimedExpiresAt: Date? = nil,
         createdAt: Date = .now
     ) {
         self.id = id
@@ -881,6 +891,8 @@ public final class ChoreTask {
         self.assignmentModeRaw = assignmentMode.rawValue
         self.assignedMemberIDsCSV = assignedMemberIDs.map(\.uuidString).joined(separator: ",")
         self.currentTurnIndex = max(0, currentTurnIndex)
+        self.claimedByMemberID = claimedByMemberID
+        self.claimedExpiresAt = claimedExpiresAt
         self.pendingUndoCompletionID = nil
         self.pendingUndoExpiresAt = nil
         self.ckSystemFields = nil
@@ -953,11 +965,52 @@ public final class ChoreTask {
         if isTaskPaused() {
             return "Alerts paused"
         }
+        if scheduleMode == .flexibleWhenAble {
+            return remindersEnabled ? "Weekly summary ping" : "No reminders · Silent"
+        }
         return Self.humanIntervalText(forMinutes: nagIntervalMinutes, prefix: "Reminds every ")
     }
 
     public var reminderBadgeIcon: String {
-        intensityTier == .cutoffSystemAlarm ? "alarm.fill" : "bell.fill"
+        if scheduleMode == .flexibleWhenAble {
+            return remindersEnabled ? "calendar.badge.clock" : "bell.slash"
+        }
+        return intensityTier == .cutoffSystemAlarm ? "alarm.fill" : "bell.fill"
+    }
+
+    public var isFlexibleWhenAble: Bool {
+        scheduleMode == .flexibleWhenAble
+    }
+
+    /// Returns the member who currently claimed this chore ("I'll Take It"), or `nil` if unclaimed or expired.
+    public func activeClaimedByMemberID(at now: Date = .now) -> UUID? {
+        guard let claimedByMemberID else { return nil }
+        if let expires = claimedExpiresAt, expires <= now {
+            return nil
+        }
+        return claimedByMemberID
+    }
+
+    public func isClaimed(by memberID: UUID?, at now: Date = .now) -> Bool {
+        guard let memberID, let activeClaim = activeClaimedByMemberID(at: now) else { return false }
+        return activeClaim == memberID
+    }
+
+    /// Computes the auto-return expiration date at the end of the current calendar week or cycle.
+    public func defaultClaimExpirationDate(from now: Date = .now, calendar: Calendar = .current) -> Date {
+        let weekEnd = calendar.dateInterval(of: .weekOfYear, for: now)?.end ?? now.addingTimeInterval(7 * 86_400)
+        // If claimed near the very end of the week (< 12h left), allow through the end of the next day so it doesn't vanish overnight.
+        let effectiveWeekEnd = weekEnd.timeIntervalSince(now) < 12 * 3600
+            ? weekEnd.addingTimeInterval(24 * 3600)
+            : weekEnd
+        let cycleDays = max(1, Int(intervalUnit.approximateDays(count: intervalCount)))
+        if cycleDays > 7, let base = lastCompletedAt {
+            let cycleEnd = base.addingTimeInterval(Double(cycleDays) * 86_400)
+            if cycleEnd > effectiveWeekEnd {
+                return cycleEnd
+            }
+        }
+        return effectiveWeekEnd
     }
 
     public static func humanIntervalText(forMinutes mins: Int, prefix: String = "Every ") -> String {
@@ -974,8 +1027,11 @@ public final class ChoreTask {
         }
     }
 
-    /// Returns the household member currently responsible (nil if `.anyone` or unconfigured).
-    public var responsibleMemberID: UUID? {
+    /// Returns the household member currently responsible (claimed member first, or assigned/turn member, or nil if `.anyone`).
+    public func responsibleMemberID(at now: Date = .now) -> UUID? {
+        if let claimed = activeClaimedByMemberID(at: now) {
+            return claimed
+        }
         let ids = assignedMemberIDs
         switch assignmentMode {
         case .anyone:
@@ -989,13 +1045,20 @@ public final class ChoreTask {
         }
     }
 
-    public func isActionable(forMemberID memberID: UUID?) -> Bool {
+    public var responsibleMemberID: UUID? {
+        responsibleMemberID(at: .now)
+    }
+
+    public func isActionable(forMemberID memberID: UUID?, at now: Date = .now) -> Bool {
         guard let memberID else { return true }
+        if let claimed = activeClaimedByMemberID(at: now) {
+            return claimed == memberID
+        }
         switch assignmentMode {
         case .anyone:
             return true
         case .assigned, .alternating:
-            guard let responsible = responsibleMemberID else { return true }
+            guard let responsible = responsibleMemberID(at: now) else { return true }
             return responsible == memberID
         }
     }
@@ -1029,6 +1092,8 @@ public final class CompletionRecord {
     public var previousLastCompletedByMemberID: UUID?
     public var previousTurnIndex: Int
     public var previousDeferredUntilDate: Date?
+    public var previousClaimedByMemberID: UUID? = nil
+    public var previousClaimedExpiresAt: Date? = nil
     public var sprintSecondsElapsed: Int?
 
     public init(
@@ -1041,6 +1106,8 @@ public final class CompletionRecord {
         previousLastCompletedByMemberID: UUID? = nil,
         previousTurnIndex: Int = 0,
         previousDeferredUntilDate: Date? = nil,
+        previousClaimedByMemberID: UUID? = nil,
+        previousClaimedExpiresAt: Date? = nil,
         sprintSecondsElapsed: Int? = nil
     ) {
         self.id = id
@@ -1052,6 +1119,8 @@ public final class CompletionRecord {
         self.previousLastCompletedByMemberID = previousLastCompletedByMemberID
         self.previousTurnIndex = previousTurnIndex
         self.previousDeferredUntilDate = previousDeferredUntilDate
+        self.previousClaimedByMemberID = previousClaimedByMemberID
+        self.previousClaimedExpiresAt = previousClaimedExpiresAt
         self.sprintSecondsElapsed = sprintSecondsElapsed
     }
 }
@@ -1108,6 +1177,30 @@ public enum SharedAppGroup {
         let fallback = URL.applicationSupportDirectory.appendingPathComponent("ADHOUSEDStore", isDirectory: true)
         try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
         return fallback.appendingPathComponent("ADHOUSED.store")
+    }
+
+    public static var isMainAppProcess: Bool {
+        Bundle.main.bundlePath.hasSuffix(".app")
+    }
+
+    @MainActor
+    private static var _sharedModelContainer: ModelContainer?
+
+    /// Process-wide shared SwiftData `ModelContainer` so the main app, Live Activities, and AppIntents
+    /// never create competing SQLite coordinators or deallocate a container while background Tasks run.
+    @MainActor
+    public static var sharedModelContainer: ModelContainer {
+        if let existing = _sharedModelContainer {
+            return existing
+        }
+        let resolved: ModelContainer
+        do {
+            resolved = try makeModelContainer(inMemory: false)
+        } catch {
+            resolved = try! makeModelContainer(inMemory: true)
+        }
+        _sharedModelContainer = resolved
+        return resolved
     }
 
     public static func makeModelContainer(inMemory: Bool = false) throws -> ModelContainer {
@@ -1303,6 +1396,48 @@ public struct VacationBreakWindow: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Household-level configuration for the low-friction "X chores open this week" summary ping.
+public struct OpenChoresDigestConfig: Codable, Equatable, Sendable {
+    public var isEnabled: Bool
+    /// Calendar weekday numbers 1 (Sun) ... 7 (Sat). Default is [2, 5] (Monday & Thursday).
+    public var weekdays: [Int]
+    /// Hour of day in 24h format (0...23). Default is 19 (7:00 PM).
+    public var hour: Int
+    public var minute: Int
+
+    public init(
+        isEnabled: Bool = true,
+        weekdays: [Int] = [2, 5],
+        hour: Int = 19,
+        minute: Int = 0
+    ) {
+        self.isEnabled = isEnabled
+        let validDays = Array(Set(weekdays.filter { (1...7).contains($0) })).sorted()
+        self.weekdays = validDays.isEmpty ? [2, 5] : validDays
+        self.hour = min(23, max(6, hour))
+        self.minute = min(59, max(0, minute))
+    }
+
+    public var summaryText: String {
+        guard isEnabled else { return "Off · No summary pings" }
+        let symbols = Calendar.current.shortWeekdaySymbols
+        let dayNames = weekdays.compactMap { day -> String? in
+            guard (1...7).contains(day), symbols.indices.contains(day - 1) else { return nil }
+            return symbols[day - 1]
+        }.joined(separator: " & ")
+        var comps = DateComponents()
+        comps.hour = hour
+        comps.minute = minute
+        let timeStr: String
+        if let date = Calendar.current.date(from: comps) {
+            timeStr = date.formatted(date: .omitted, time: .shortened)
+        } else {
+            timeStr = "\(hour):00"
+        }
+        return "\(dayNames) at \(timeStr)"
+    }
+}
+
 /// Shared preferences synchronized instantaneously between App, Widgets, and Live Activities.
 @Observable
 public final class ADHOUSEDPreferences: @unchecked Sendable {
@@ -1324,6 +1459,7 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
         static let vacationBreaksJSON = "adhoused.vacationBreaksJSON"
         static let themeColorOverridesJSON = "adhoused.themeColorOverridesJSON"
         static let customCatalogTemplatesJSON = "adhoused.customCatalogTemplatesJSON"
+        static let openChoresDigestConfigJSON = "adhoused.openChoresDigestConfigJSON"
         static let cloudShareZoneOwnerName = "adhoused.cloudShareZoneOwnerName"
         static let isAcceptedCloudShareParticipant = "adhoused.isAcceptedCloudShareParticipant"
         static let cloudShareURLString = "adhoused.cloudShareURLString"
@@ -1393,6 +1529,14 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
         }
     }
 
+    public var openChoresDigestConfig: OpenChoresDigestConfig {
+        didSet {
+            if let encoded = try? JSONEncoder().encode(openChoresDigestConfig) {
+                defaults.set(encoded, forKey: Keys.openChoresDigestConfigJSON)
+            }
+        }
+    }
+
     public var cloudShareZoneOwnerName: String? {
         didSet { defaults.set(cloudShareZoneOwnerName, forKey: Keys.cloudShareZoneOwnerName) }
     }
@@ -1441,6 +1585,13 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
             self.customCatalogTemplates = decoded
         } else {
             self.customCatalogTemplates = []
+        }
+
+        if let data = defaults.data(forKey: Keys.openChoresDigestConfigJSON),
+           let decoded = try? JSONDecoder().decode(OpenChoresDigestConfig.self, from: data) {
+            self.openChoresDigestConfig = decoded
+        } else {
+            self.openChoresDigestConfig = OpenChoresDigestConfig()
         }
 
         self.cloudShareZoneOwnerName = defaults.string(forKey: Keys.cloudShareZoneOwnerName)
@@ -1551,6 +1702,10 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
         if let data = defaults.data(forKey: Keys.customCatalogTemplatesJSON),
            let decoded = try? JSONDecoder().decode([StarterChoreTemplate].self, from: data) {
             customCatalogTemplates = decoded
+        }
+        if let data = defaults.data(forKey: Keys.openChoresDigestConfigJSON),
+           let decoded = try? JSONDecoder().decode(OpenChoresDigestConfig.self, from: data) {
+            openChoresDigestConfig = decoded
         }
         cloudShareZoneOwnerName = defaults.string(forKey: Keys.cloudShareZoneOwnerName)
         isAcceptedCloudShareParticipant = defaults.bool(forKey: Keys.isAcceptedCloudShareParticipant)

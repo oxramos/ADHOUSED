@@ -1,9 +1,16 @@
 import WidgetKit
 import SwiftUI
+import AppIntents
 import ADHOUSEDCore
 #if canImport(AlarmKit)
 import AlarmKit
 #endif
+
+struct ADHOUSEDWidgetsIntentsPackage: AppIntentsPackage {
+    static var includedPackages: [any AppIntentsPackage.Type] {
+        [ADHOUSEDCoreIntentsPackage.self]
+    }
+}
 
 @main
 struct ADHOUSEDWidgetBundle: WidgetBundle {

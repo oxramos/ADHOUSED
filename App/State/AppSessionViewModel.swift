@@ -145,7 +145,33 @@ public final class AppSessionViewModel {
         }
     }
 
+    public func reconcileActiveSprintState(in context: ModelContext) {
+        guard let currentSprint = activeSprint else { return }
+        let targetID = currentSprint.taskID
+        let allTasks = (try? context.fetch(FetchDescriptor<ChoreTask>())) ?? []
+        guard let matchingTask = allTasks.first(where: { $0.id == targetID }),
+              !matchingTask.isArchived,
+              (matchingTask.lastCompletedAt ?? .distantPast) < currentSprint.startedAt else {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                activeSprint = nil
+                if presentingSprintSheetForTask?.id == targetID {
+                    presentingSprintSheetForTask = nil
+                }
+            }
+            Task {
+                await ReminderCoordinator.shared.endAllSprintLiveActivities()
+            }
+            return
+        }
+    }
+
+    public func undoWidgetGraceCompletion(for task: ChoreTask, in context: ModelContext) {
+        HapticsEngine.shared.playUndoRewind()
+        _ = try? TaskActionService.undoLastCompletion(taskID: task.id, in: context)
+    }
+
     public func refreshWidgetsAndReminders(in context: ModelContext) {
+        reconcileActiveSprintState(in: context)
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
         #endif

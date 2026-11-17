@@ -1003,8 +1003,9 @@ public struct ChoreIconBadgeView: View {
 
     @ViewBuilder
     private func glyphContent(for style: IconStylePreference) -> some View {
-        let fgColor: Color = (style == .boldBadge) ? .white : tint
-        let secColor: Color = (style == .boldBadge) ? Color.white.opacity(0.85) : theme.accentSecondary
+        let boldFg = Color.idealForeground(on: tint)
+        let fgColor: Color = (style == .boldBadge) ? boldFg : tint
+        let secColor: Color = (style == .boldBadge) ? boldFg.opacity(0.85) : theme.accentSecondary
 
         if iconSymbol.hasPrefix("emoji:") {
             let emoji = String(iconSymbol.dropFirst("emoji:".count))
@@ -1035,7 +1036,7 @@ public struct ChoreIconBadgeView: View {
                 ))
                 .foregroundStyle(
                     style == .boldBadge
-                        ? AnyShapeStyle(Color.white)
+                        ? AnyShapeStyle(boldFg)
                         : AnyShapeStyle(
                             LinearGradient(
                                 colors: [fgColor, fgColor.opacity(0.82)],

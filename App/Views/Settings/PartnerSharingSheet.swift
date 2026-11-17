@@ -47,7 +47,7 @@ struct PartnerSharingSheet: View {
                                 Image(systemName: isErrorBanner ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                                     .foregroundStyle(isErrorBanner ? theme.warmingColor : theme.freshColor)
                                 Text(statusBanner)
-                                    .font(.caption.weight(.bold))
+                                    .themeFont(.chip, in: theme)
                                     .foregroundStyle(theme.primaryInk)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer()
@@ -64,6 +64,7 @@ struct PartnerSharingSheet: View {
                     }
                     .padding(18)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle("Partner & iCloud Sharing")
             .navigationBarTitleDisplayMode(.inline)
@@ -71,6 +72,19 @@ struct PartnerSharingSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         commitHouseholdNameIfNeeded()
+                        if let editingID = editingMemberID,
+                           let member = members.first(where: { $0.id == editingID }) {
+                            let trimmed = editingMemberNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                member.displayName = trimmed
+                                try? modelContext.save()
+                                TaskActionService.awaitableReconcileAndReloadWidgets(in: modelContext)
+                            }
+                            editingMemberID = nil
+                        }
+                        if !newPartnerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            addPartnerMember()
+                        }
                         dismiss()
                     }
                     .fontWeight(.heavy)
@@ -113,11 +127,11 @@ struct PartnerSharingSheet: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("iCloud Shared Home")
-                        .font(.headline.weight(.heavy))
+                        .themeFont(.cardTitle, in: theme)
                         .foregroundStyle(theme.primaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Work together from both iPhones — completions, turns & new chores sync via iCloud.")
-                        .font(.caption)
+                        .themeFont(.caption, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -130,7 +144,7 @@ struct PartnerSharingSheet: View {
                     Image(systemName: "info.circle.fill")
                         .foregroundStyle(theme.warmingColor)
                     Text(reason)
-                        .font(.caption)
+                        .themeFont(.caption, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -138,7 +152,7 @@ struct PartnerSharingSheet: View {
                     Image(systemName: "checkmark.icloud.fill")
                         .foregroundStyle(theme.freshColor)
                     Text("Ready to invite your partner via iMessage or iCloud link.")
-                        .font(.caption.weight(.semibold))
+                        .themeFont(.chip, in: theme)
                         .foregroundStyle(theme.primaryInk)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -147,11 +161,11 @@ struct PartnerSharingSheet: View {
                         .foregroundStyle(theme.freshColor)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(roleSummary)
-                            .font(.caption.weight(.heavy))
+                            .themeFont(.chip, in: theme)
                             .foregroundStyle(theme.freshColor)
                         if let lastSync = sync.lastSyncedAt {
                             Text("Last synced \(lastSync.formatted(date: .omitted, time: .shortened))")
-                                .font(.caption2)
+                                .themeFont(.caption, in: theme)
                                 .foregroundStyle(theme.secondaryInk)
                         }
                     }
@@ -182,7 +196,7 @@ struct PartnerSharingSheet: View {
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.subheadline.weight(.heavy))
+                .themeFont(.bodyStrong, in: theme)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
             }
@@ -198,7 +212,7 @@ struct PartnerSharingSheet: View {
                         Image(systemName: "arrow.triangle.2.circlepath.icloud")
                         Text("Sync Now")
                     }
-                    .font(.caption.weight(.heavy))
+                    .themeFont(.chip, in: theme)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                 }
@@ -211,7 +225,7 @@ struct PartnerSharingSheet: View {
                             Image(systemName: "message.fill")
                             Text("Send Link")
                         }
-                        .font(.caption.weight(.heavy))
+                        .themeFont(.chip, in: theme)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                         .background(
@@ -227,10 +241,10 @@ struct PartnerSharingSheet: View {
             // Helpful Step-by-Step Guide
             VStack(alignment: .leading, spacing: 4) {
                 Text("How Partner Sharing Works:")
-                    .font(.caption.weight(.heavy))
+                    .themeFont(.chip, in: theme)
                     .foregroundStyle(theme.primaryInk)
-                Text("1. Add your partner's name below so you both have profiles.\n2. Tap **Invite Partner via iCloud** and send via iMessage.\n3. Once your partner installs ADHOUSED and taps the invite, they pick their name in the top-right avatar menu!")
-                    .font(.caption2)
+                Text("1. Add your partner's name below so you both have profiles.\n2. Tap **Invite Partner via iCloud** and send via iMessage.\n3. Once your partner installs ADHOUSED and taps the invite, they pick their name in the top-left home menu!")
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -244,24 +258,20 @@ struct PartnerSharingSheet: View {
 
     private var householdAndPeopleCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("HOUSEHOLD NAME & PEOPLE")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("HOUSEHOLD NAME & PEOPLE"))
+                .themeFont(.hudLabel, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Home Name")
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: theme)
                     .foregroundStyle(theme.secondaryInk)
 
                 HStack(spacing: 8) {
                     TextField("Our Home", text: $householdNameDraft)
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.bodyStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
-                        .padding(11)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(theme.canvasSecondary)
-                        )
+                        .adhousedInputField()
                         .onSubmit {
                             commitHouseholdNameIfNeeded()
                         }
@@ -270,7 +280,7 @@ struct PartnerSharingSheet: View {
                         Button("Save") {
                             commitHouseholdNameIfNeeded()
                         }
-                        .font(.caption.weight(.heavy))
+                        .themeFont(.chip, in: theme)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                         .buttonStyle(TactileActionButtonStyle(fill: theme.accentPrimary, foreground: theme.onAccentPrimary))
@@ -282,10 +292,10 @@ struct PartnerSharingSheet: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Who is using THIS iPhone?")
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: theme)
                     .foregroundStyle(theme.primaryInk)
                 Text("Tap a person to make this their active view, or tap the pencil icon to rename.")
-                    .font(.caption2)
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -312,11 +322,9 @@ struct PartnerSharingSheet: View {
 
                             if isEditing {
                                 TextField("Name", text: $editingMemberNameDraft)
-                                    .font(.subheadline.weight(.bold))
+                                    .themeFont(.bodyStrong, in: theme)
                                     .foregroundStyle(theme.primaryInk)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 7)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(theme.cardSurface))
+                                    .adhousedInputField()
 
                                 Button("Save") {
                                     let trimmed = editingMemberNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -327,7 +335,7 @@ struct PartnerSharingSheet: View {
                                     }
                                     editingMemberID = nil
                                 }
-                                .font(.caption.weight(.heavy))
+                                .themeFont(.chip, in: theme)
                                 .foregroundStyle(theme.accentPrimary)
                             } else {
                                 Button {
@@ -337,7 +345,7 @@ struct PartnerSharingSheet: View {
                                 } label: {
                                     HStack {
                                         Text(member.displayName)
-                                            .font(.subheadline.weight(.bold))
+                                            .themeFont(.bodyStrong, in: theme)
                                             .foregroundStyle(theme.primaryInk)
                                             .fixedSize(horizontal: false, vertical: true)
                                         Spacer()
@@ -350,6 +358,7 @@ struct PartnerSharingSheet: View {
                                                 .background(Capsule().fill(theme.accentPrimary))
                                         }
                                     }
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
 
@@ -360,7 +369,8 @@ struct PartnerSharingSheet: View {
                                     Image(systemName: "pencil")
                                         .font(.caption.weight(.bold))
                                         .foregroundStyle(theme.secondaryInk)
-                                        .frame(width: 30, height: 30)
+                                        .frame(width: 36, height: 36)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Rename \(member.displayName)")
@@ -369,7 +379,7 @@ struct PartnerSharingSheet: View {
                     }
                     .padding(10)
                     .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 8 : 12, style: .continuous)
                             .fill(isThisPhone ? theme.accentPrimary.opacity(0.14) : theme.canvasSecondary)
                     )
                 }
@@ -384,21 +394,19 @@ struct PartnerSharingSheet: View {
                         Text(newPartnerEmoji)
                             .font(.title3)
                             .frame(width: 40, height: 40)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(theme.canvasSecondary))
+                            .background(RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 8 : 10).fill(theme.canvasSecondary))
                     }
 
                     TextField("Add partner's name…", text: $newPartnerName)
-                        .font(.subheadline)
+                        .themeFont(.body, in: theme)
                         .foregroundStyle(theme.primaryInk)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(theme.canvasSecondary))
+                        .adhousedInputField()
 
                     Button {
                         addPartnerMember()
                     } label: {
                         Text("Add")
-                            .font(.subheadline.weight(.heavy))
+                            .themeFont(.bodyStrong, in: theme)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                     }
@@ -416,12 +424,12 @@ struct PartnerSharingSheet: View {
 
     private var portableSnapshotBackupCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("PORTABLE SNAPSHOT BACKUP (AIRDROP / FILE)")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("PORTABLE SNAPSHOT BACKUP (AIRDROP / FILE)"))
+                .themeFont(.hudLabel, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             Text("You can also AirDrop or iMessage a snapshot file of all chores, rooms, custom catalog items, and members at any time.")
-                .font(.caption)
+                .themeFont(.caption, in: theme)
                 .foregroundStyle(theme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -430,7 +438,7 @@ struct PartnerSharingSheet: View {
                     prepareExportFile()
                 } label: {
                     Label("Export Home File", systemImage: "square.and.arrow.up")
-                        .font(.caption.weight(.heavy))
+                        .themeFont(.chip, in: theme)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
                 }
@@ -440,7 +448,7 @@ struct PartnerSharingSheet: View {
                     showingFileImporter = true
                 } label: {
                     Label("Import Home File", systemImage: "square.and.arrow.down")
-                        .font(.caption.weight(.heavy))
+                        .themeFont(.chip, in: theme)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
                 }
@@ -455,10 +463,10 @@ struct PartnerSharingSheet: View {
                         Spacer()
                         Image(systemName: "chevron.right")
                     }
-                    .font(.caption.weight(.heavy))
+                    .themeFont(.chip, in: theme)
                     .padding(12)
                     .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 8 : 11, style: .continuous)
                             .fill(theme.accentPrimary.opacity(0.15))
                     )
                     .foregroundStyle(theme.accentPrimary)

@@ -35,7 +35,7 @@ deploy_device() {
         -configuration Release \
         -destination "platform=iOS,id=$device_id" \
         -derivedDataPath "$DERIVED_DATA" \
-        "${AUTH_ARGS[@]}" \
+        ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
         build
 
     local app_path="$DERIVED_DATA/Build/Products/Release-iphoneos/ADHOUSED.app"
@@ -49,6 +49,9 @@ deploy_device() {
 }
 
 upload_testflight() {
+    echo "▸ Ensuring Xcode.app has refreshed provisioning profiles & account session for $BUNDLE_ID..."
+    open -g -a /Applications/Xcode.app "$PROJECT" || true
+
     rm -rf "$ARCHIVE_PATH" "$EXPORT_PATH"
     mkdir -p "$(dirname "$ARCHIVE_PATH")"
 
@@ -60,7 +63,7 @@ upload_testflight() {
         -destination "generic/platform=iOS" \
         -archivePath "$ARCHIVE_PATH" \
         -allowProvisioningUpdates \
-        "${AUTH_ARGS[@]}" \
+        ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
         archive
 
     echo "▸ Exporting & uploading IPA directly to App Store Connect / TestFlight..."
@@ -70,7 +73,7 @@ upload_testflight() {
         -exportPath "$EXPORT_PATH" \
         -exportOptionsPlist "$EXPORT_OPTIONS" \
         -allowProvisioningUpdates \
-        "${AUTH_ARGS[@]}"
+        ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"}
 
     echo "✓ Uploaded to App Store Connect / TestFlight!"
 }

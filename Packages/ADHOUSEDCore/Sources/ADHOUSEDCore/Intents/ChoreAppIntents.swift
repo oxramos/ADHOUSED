@@ -5,6 +5,12 @@ import SwiftData
 import WidgetKit
 #endif
 
+// MARK: - AppIntentsPackage Registration
+
+public struct ADHOUSEDCoreIntentsPackage: AppIntentsPackage {
+    public init() {}
+}
+
 // MARK: - Interactive 1-Tap Intents (Home Screen Widgets, Lock Screen Widgets, Live Activities & AlarmKit)
 
 #if os(iOS)
@@ -39,7 +45,7 @@ public struct CompleteTaskIntent: ChoreActionIntentProtocol {
         guard let uuid = UUID(uuidString: taskIDString) else {
             return .result()
         }
-        let container = try SharedAppGroup.makeModelContainer()
+        let container = SharedAppGroup.sharedModelContainer
         let context = container.mainContext
         ADHOUSEDPreferences.shared.reloadFromSharedDefaults()
 
@@ -50,12 +56,14 @@ public struct CompleteTaskIntent: ChoreActionIntentProtocol {
             in: context
         )
         #if os(iOS)
-        await ReminderCoordinator.shared.endAllSprintLiveActivities()
+        await ReminderCoordinator.shared.endLiveActivitiesForTask(taskID: uuid, endSprints: true)
         #endif
-        await ReminderCoordinator.shared.reconcileAll(in: context)
         #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadAllTimelines()
+        if Bundle.main.bundlePath.hasSuffix(".app") || Bundle.main.bundlePath.hasSuffix(".appex") {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         #endif
+        withExtendedLifetime(container) {}
         return .result()
     }
 }
@@ -81,15 +89,18 @@ public struct UndoCompleteTaskIntent: ChoreActionIntentProtocol {
         guard let uuid = UUID(uuidString: taskIDString) else {
             return .result()
         }
-        let container = try SharedAppGroup.makeModelContainer()
-        let context = container.mainContext
-        ADHOUSEDPreferences.shared.reloadFromSharedDefaults()
+        let container = SharedAppGroup.sharedModelContainer
+        try withExtendedLifetime(container) {
+            let context = container.mainContext
+            ADHOUSEDPreferences.shared.reloadFromSharedDefaults()
 
-        _ = try TaskActionService.undoLastCompletion(taskID: uuid, in: context)
-        await ReminderCoordinator.shared.reconcileAll(in: context)
-        #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadAllTimelines()
-        #endif
+            _ = try TaskActionService.undoLastCompletion(taskID: uuid, in: context)
+            #if canImport(WidgetKit)
+            if Bundle.main.bundlePath.hasSuffix(".app") || Bundle.main.bundlePath.hasSuffix(".appex") {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            #endif
+        }
         return .result()
     }
 }
@@ -117,19 +128,64 @@ public struct PauseTaskRemindersIntent: ChoreActionIntentProtocol {
 
     @MainActor
     public func perform() async throws -> some IntentResult {
-        let container = try SharedAppGroup.makeModelContainer()
-        let context = container.mainContext
-        let scope: PauseScope
-        if let uuid = UUID(uuidString: taskIDString) {
-            scope = .singleTask(uuid)
-        } else {
-            scope = .entireHousehold
+        let container = SharedAppGroup.sharedModelContainer
+        try withExtendedLifetime(container) {
+            let context = container.mainContext
+            ADHOUSEDPreferences.shared.reloadFromSharedDefaults()
+            let scope: PauseScope
+            if let uuid = UUID(uuidString: taskIDString) {
+                scope = .singleTask(uuid)
+            } else {
+                scope = .entireHousehold
+            }
+            try TaskActionService.pauseReminders(scope: scope, durationMinutes: pauseMinutes, in: context)
+            #if canImport(WidgetKit)
+            if Bundle.main.bundlePath.hasSuffix(".app") || Bundle.main.bundlePath.hasSuffix(".appex") {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            #endif
         }
-        try TaskActionService.pauseReminders(scope: scope, durationMinutes: pauseMinutes, in: context)
-        await ReminderCoordinator.shared.reconcileAll(in: context)
-        #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadAllTimelines()
-        #endif
+        return .result()
+    }
+}
+
+public struct ClaimTaskIntent: ChoreActionIntentProtocol {
+    public static let title: LocalizedStringResource = "Claim Chore (I'll Take It)"
+    public static let description = IntentDescription("Claims or releases an open household chore for this week without nagging your partner.")
+    public static let openAppWhenRun: Bool = false
+
+    @Parameter(title: "Task ID")
+    public var taskIDString: String
+
+    public init() {
+        self.taskIDString = ""
+    }
+
+    public init(taskIDString: String) {
+        self.taskIDString = taskIDString
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult {
+        guard let uuid = UUID(uuidString: taskIDString) else {
+            return .result()
+        }
+        let container = SharedAppGroup.sharedModelContainer
+        try withExtendedLifetime(container) {
+            let context = container.mainContext
+            ADHOUSEDPreferences.shared.reloadFromSharedDefaults()
+
+            _ = try TaskActionService.toggleTaskClaim(
+                taskID: uuid,
+                byMemberID: ADHOUSEDPreferences.shared.activeMemberID,
+                in: context
+            )
+            #if canImport(WidgetKit)
+            if Bundle.main.bundlePath.hasSuffix(".app") || Bundle.main.bundlePath.hasSuffix(".appex") {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            #endif
+        }
         return .result()
     }
 }
@@ -166,22 +222,30 @@ public struct ChoreEntityQuery: EntityQuery {
 
     @MainActor
     public func entities(for identifiers: [ChoreEntity.ID]) async throws -> [ChoreEntity] {
-        let container = try SharedAppGroup.makeModelContainer()
-        let tasks = try container.mainContext.fetch(FetchDescriptor<ChoreTask>())
-        let idSet = Set(identifiers)
-        return tasks
-            .filter { idSet.contains($0.id.uuidString) && !$0.isArchived }
-            .map { ChoreEntity(id: $0.id.uuidString, title: $0.title, roomTitle: $0.room.title, symbolName: ChoreIconCatalog.fallbackSystemSymbol(for: $0.iconSymbol)) }
+        let container = SharedAppGroup.isMainAppProcess
+            ? SharedAppGroup.sharedModelContainer
+            : (try SharedAppGroup.makeModelContainer())
+        return try withExtendedLifetime(container) {
+            let tasks = try container.mainContext.fetch(FetchDescriptor<ChoreTask>())
+            let idSet = Set(identifiers)
+            return tasks
+                .filter { idSet.contains($0.id.uuidString) && !$0.isArchived }
+                .map { ChoreEntity(id: $0.id.uuidString, title: $0.title, roomTitle: $0.room.title, symbolName: ChoreIconCatalog.fallbackSystemSymbol(for: $0.iconSymbol)) }
+        }
     }
 
     @MainActor
     public func suggestedEntities() async throws -> [ChoreEntity] {
-        let container = try SharedAppGroup.makeModelContainer()
-        let tasks = try container.mainContext.fetch(FetchDescriptor<ChoreTask>())
-        return tasks
-            .filter { !$0.isArchived }
-            .sorted { $0.title < $1.title }
-            .map { ChoreEntity(id: $0.id.uuidString, title: $0.title, roomTitle: $0.room.title, symbolName: ChoreIconCatalog.fallbackSystemSymbol(for: $0.iconSymbol)) }
+        let container = SharedAppGroup.isMainAppProcess
+            ? SharedAppGroup.sharedModelContainer
+            : (try SharedAppGroup.makeModelContainer())
+        return try withExtendedLifetime(container) {
+            let tasks = try container.mainContext.fetch(FetchDescriptor<ChoreTask>())
+            return tasks
+                .filter { !$0.isArchived }
+                .sorted { $0.title < $1.title }
+                .map { ChoreEntity(id: $0.id.uuidString, title: $0.title, roomTitle: $0.room.title, symbolName: ChoreIconCatalog.fallbackSystemSymbol(for: $0.iconSymbol)) }
+        }
     }
 }
 
@@ -208,6 +272,7 @@ public enum WidgetRoomOption: String, AppEnum, Sendable {
     case laundry
     case petsAndPlants
     case entryAndTrash
+    case general
 
     public static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Room")
     public static let caseDisplayRepresentations: [WidgetRoomOption: DisplayRepresentation] = [
@@ -217,7 +282,8 @@ public enum WidgetRoomOption: String, AppEnum, Sendable {
         .living: "Living Space",
         .laundry: "Laundry & Linens",
         .petsAndPlants: "Pets & Plants",
-        .entryAndTrash: "Entry & Trash"
+        .entryAndTrash: "Entry & Trash",
+        .general: "Home & Life"
     ]
 
     public var roomCategory: RoomCategory {

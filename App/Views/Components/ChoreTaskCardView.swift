@@ -27,6 +27,16 @@ struct ChoreTaskCardView: View {
         task.responsibleMemberID.flatMap { membersByID[$0] }
     }
 
+    private var claimedMember: HouseholdMember? {
+        task.activeClaimedByMemberID().flatMap { membersByID[$0] }
+    }
+
+    private var canClaimForTaking: Bool {
+        snapshot.isOpenFlexiblePickup ||
+        task.activeClaimedByMemberID() != nil ||
+        (snapshot.isActionableToday && task.assignmentMode == .anyone && members.count > 1)
+    }
+
     private var lastCompletedMember: HouseholdMember? {
         task.lastCompletedByMemberID.flatMap { membersByID[$0] }
     }
@@ -44,8 +54,10 @@ struct ChoreTaskCardView: View {
 
     private var quietMinimalBody: some View {
         let roomColor = theme.roomAccent(for: task.room)
+        let stageColor = theme.color(for: snapshot.stage)
+        let hasWidgetUndoGrace = task.hasActiveUndoGraceWindow()
 
-        return HStack(alignment: .center, spacing: 13) {
+        return HStack(alignment: .center, spacing: 12) {
             ChoreIconBadgeView(
                 iconSymbol: task.iconSymbol,
                 tint: roomColor,
@@ -60,52 +72,60 @@ struct ChoreTaskCardView: View {
                     lineLimit: nil
                 )
 
-                Text(quietSubtitleLine)
+                Text(hasWidgetUndoGrace ? "Marked done · Tap Undo to revert" : quietSubtitleLine)
                     .themeFont(.caption, in: theme)
-                    .foregroundStyle(theme.secondaryInk)
+                    .foregroundStyle(hasWidgetUndoGrace ? theme.freshColor : theme.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .layoutPriority(1)
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
             Menu {
                 choreContextMenuItems
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(theme.secondaryInk.opacity(0.8))
-                    .frame(width: 28, height: 34)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(theme.secondaryInk)
+                    .frame(width: 36, height: 40)
                     .contentShape(Rectangle())
             }
             .fixedSize()
+            .accessibilityLabel("More actions for \(task.title)")
 
             Button {
-                session.triggerCompletionWithToast(task: task, in: modelContext)
+                if hasWidgetUndoGrace {
+                    session.undoWidgetGraceCompletion(for: task, in: modelContext)
+                } else {
+                    session.triggerCompletionWithToast(task: task, in: modelContext)
+                }
             } label: {
-                Image(systemName: snapshot.isActionableToday ? "checkmark" : "arrow.clockwise")
+                Image(systemName: hasWidgetUndoGrace ? "arrow.uturn.backward" : (snapshot.isActionableToday ? "checkmark" : "arrow.clockwise"))
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(snapshot.isActionableToday ? theme.onAccentPrimary : theme.primaryInk)
-                    .frame(width: 40, height: 40)
+                    .foregroundStyle(hasWidgetUndoGrace ? theme.onFresh : (snapshot.isActionableToday ? theme.onAccentPrimary : theme.primaryInk))
+                    .frame(width: 42, height: 42)
                     .background(
                         Circle()
-                            .fill(snapshot.isActionableToday ? theme.accentPrimary : theme.canvasSecondary)
+                            .fill(hasWidgetUndoGrace ? theme.freshColor : (snapshot.isActionableToday ? theme.accentPrimary : theme.canvasSecondary))
                     )
                     .overlay {
                         Circle()
                             .strokeBorder(
-                                snapshot.isActionableToday ? Color.white.opacity(0.24) : theme.borderInk,
-                                lineWidth: 0.9
+                                hasWidgetUndoGrace ? theme.freshColor.opacity(0.4) : (snapshot.isActionableToday ? theme.accentPrimary.opacity(0.4) : theme.borderInk),
+                                lineWidth: 1.0
                             )
                     }
             }
             .buttonStyle(.plain)
             .fixedSize()
-            .accessibilityLabel("Mark \(task.title) done")
+            .accessibilityLabel(hasWidgetUndoGrace ? "Undo \(task.title)" : "Mark \(task.title) done")
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .adhousedCard(compact: true)
+        .padding(.vertical, 12)
+        .adhousedCard(
+            leadingStripe: hasWidgetUndoGrace ? theme.freshColor : (snapshot.isActionableToday ? stageColor : nil),
+            compact: true
+        )
     }
 
     private var quietSubtitleLine: String {
@@ -116,23 +136,28 @@ struct ChoreTaskCardView: View {
         return parts.joined(separator: " · ")
     }
 
-    // MARK: - 2. Standard Focus & Battery Card (Dimensional Depth + Width-Normalized Type)
+    // MARK: - 2. Standard Focus & Battery Card (3 Calm Scannable Zones)
 
     private var standardCardBody: some View {
         let stageColor = theme.color(for: snapshot.stage)
         let roomColor = theme.roomAccent(for: task.room)
+        let hasWidgetUndoGrace = task.hasActiveUndoGraceWindow()
+        let isActionable = snapshot.isActionableToday
+        let isOpenPickup = snapshot.isOpenFlexiblePickup
+        let isPrimaryDoneReady = isActionable || isOpenPickup || hasWidgetUndoGrace
 
-        return VStack(alignment: .leading, spacing: 12) {
-            // Top Row: Stylized Vector/Duotone Icon + Dimensional Kicker + Wrapping Title + 1-Tap Done
+        return VStack(alignment: .leading, spacing: 11) {
+            // ZONE 1: Icon + Kicker & Full-Wrapping Title + Primary 1-Tap Complete
             HStack(alignment: .top, spacing: 12) {
                 ChoreIconBadgeView(
                     iconSymbol: task.iconSymbol,
                     tint: roomColor,
-                    size: 46
+                    size: 44
                 )
 
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
+                    // Clean Scannable Kicker: Room Pill + Effort/Time + Optional Turn / When Able
+                    FlowChipLayout(horizontalSpacing: 6, verticalSpacing: 4) {
                         Text(task.room.shortTitle.uppercased())
                             .themeFont(.microTag, in: theme)
                             .foregroundStyle(roomColor)
@@ -144,16 +169,34 @@ struct ChoreTaskCardView: View {
                             )
                             .fixedSize(horizontal: true, vertical: false)
 
-                        if snapshot.isActionableToday {
-                            Text(snapshot.stage.label.uppercased())
+                        if task.isFlexibleWhenAble {
+                            Text("WHEN ABLE")
                                 .themeFont(.microTag, in: theme)
-                                .foregroundStyle(stageColor)
+                                .foregroundStyle(theme.accentSecondary)
                                 .padding(.horizontal, 6.5)
                                 .padding(.vertical, 2.5)
                                 .background(
                                     RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 4 : 6, style: .continuous)
-                                        .fill(stageColor.opacity(theme.isDark ? 0.16 : 0.11))
+                                        .fill(theme.accentSecondary.opacity(theme.isDark ? 0.18 : 0.12))
                                 )
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+
+                        HStack(spacing: 3.5) {
+                            Image(systemName: task.energyLevel.symbolName)
+                                .font(.system(size: 9, weight: .bold))
+                            Text("~\(task.estimatedMinutes)m · \(task.energyLevel.badgeText)")
+                                .themeFont(.captionStrong, in: theme)
+                        }
+                        .foregroundStyle(task.isQuickLowSpoonWin ? theme.freshColor : theme.secondaryInk)
+                        .padding(.vertical, 1.5)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                        if let turnLabel = turnBadgeText {
+                            Text("· \(turnLabel)")
+                                .themeFont(.captionStrong, in: theme)
+                                .foregroundStyle(theme.accentSecondary)
+                                .padding(.vertical, 1.5)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                     }
@@ -164,67 +207,98 @@ struct ChoreTaskCardView: View {
                         color: theme.primaryInk,
                         lineLimit: nil
                     )
-
-                    Text(attributionAndCadenceLine)
-                        .themeFont(.caption, in: theme)
-                        .foregroundStyle(theme.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .layoutPriority(1)
 
                 Spacer(minLength: 4)
 
-                // Tactile 1-Tap Complete Button (Fixed 50×50 so never squeezed)
+                // Tactile 1-Tap Complete / Widget Undo Button (Prominent for Due/Open Pickup/Undo, Calm for Not-Due-Yet)
                 Button {
-                    session.triggerCompletionWithToast(task: task, in: modelContext)
+                    if hasWidgetUndoGrace {
+                        session.undoWidgetGraceCompletion(for: task, in: modelContext)
+                    } else {
+                        session.triggerCompletionWithToast(task: task, in: modelContext)
+                    }
                 } label: {
                     VStack(spacing: 2) {
-                        Image(systemName: snapshot.isActionableToday ? "checkmark" : "arrow.clockwise")
-                            .font(.system(size: 15, weight: .black))
-                        Text(snapshot.isActionableToday ? "Done" : "Log")
+                        Image(systemName: hasWidgetUndoGrace ? "arrow.uturn.backward" : (isPrimaryDoneReady ? "checkmark" : "checkmark.circle"))
+                            .font(.system(size: isPrimaryDoneReady ? 15 : 13.5, weight: .black))
+                        Text(hasWidgetUndoGrace ? "Undo" : (isPrimaryDoneReady ? "Done" : "Log"))
                             .themeFont(.microTag, in: theme)
                             .lineLimit(1)
                     }
-                    .frame(width: 50, height: 50)
+                    .frame(width: isPrimaryDoneReady ? 50 : 46, height: isPrimaryDoneReady ? 50 : 44)
                 }
                 .buttonStyle(
                     TactileActionButtonStyle(
-                        fill: snapshot.isActionableToday ? theme.accentPrimary : theme.cardElevatedSurface,
-                        foreground: snapshot.isActionableToday ? theme.onAccentPrimary : theme.primaryInk,
+                        fill: hasWidgetUndoGrace
+                            ? theme.freshColor
+                            : (isActionable
+                                ? theme.accentPrimary
+                                : (isOpenPickup ? theme.accentSecondary : theme.canvasSecondary)),
+                        foreground: hasWidgetUndoGrace
+                            ? theme.onFresh
+                            : (isActionable
+                                ? theme.onAccentPrimary
+                                : (isOpenPickup ? theme.onAccentSecondary : theme.primaryInk)),
                         cornerRadius: theme.isTerminalHUD ? 8 : 14
                     )
                 )
                 .fixedSize()
-                .accessibilityLabel("Mark \(task.title) done")
+                .accessibilityLabel(hasWidgetUndoGrace ? "Undo \(task.title)" : "Mark \(task.title) done")
             }
 
-            // Middle Row: Luminous Progress / Freshness Bar
+            // ZONE 2: Integrated Freshness Bar + Status Context + Quick Timer & Menu
             switch displayStyle {
             case .spotlightCard, .quietMinimalRow:
-                CompactFreshnessBar(snapshot: snapshot, height: 8)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 6) {
+                        Circle()
+                            .fill(isOpenPickup ? theme.accentSecondary : stageColor)
+                            .frame(width: 6.5, height: 6.5)
+
+                        Text(statusAndAttributionSummary)
+                            .themeFont(.caption, in: theme)
+                            .foregroundStyle(theme.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .layoutPriority(1)
+
+                        Spacer(minLength: 4)
+
+                        trailingTimerAndMenuCluster
+                    }
+
+                    CompactFreshnessBar(snapshot: snapshot, height: 6.5)
+                }
+
             case .batteryStreamRow:
-                HStack(spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
                     LargeBatteryCellGauge(snapshot: snapshot)
+
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(Int(round(snapshot.batteryFill * 100)))% Charged")
+                        Text(isOpenPickup ? "Open · Pick Up When Able" : "\(Int(round(snapshot.batteryFill * 100)))% · \(snapshot.stage.label)")
                             .themeFont(.captionStrong, in: theme)
-                            .foregroundStyle(stageColor)
-                        Text(snapshot.cadenceSummary)
+                            .foregroundStyle(isOpenPickup ? theme.accentSecondary : stageColor)
+                        Text(attributionAndCadenceLine)
                             .themeFont(.caption, in: theme)
                             .foregroundStyle(theme.secondaryInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer(minLength: 0)
+                    .layoutPriority(1)
+
+                    Spacer(minLength: 4)
+
+                    trailingTimerAndMenuCluster
                 }
             }
 
-            // Gentle Nudge if Postponed 2+ Times
-            if task.deferralCount >= 2 && snapshot.isActionableToday {
+            // ZONE 3: Gentle 2-Minute Micro-Sprint Nudge (Only if Postponed 2+ Times)
+            if task.deferralCount >= 2 && isActionable {
                 HStack(spacing: 8) {
-                    Image(systemName: "timer")
+                    Image(systemName: "sparkles")
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(theme.warmingColor)
-                    Text("Skipped \(task.deferralCount) times — try just 2 minutes?")
+                    Text("Moved \(task.deferralCount) times — do a zero-pressure 2m tidy?")
                         .themeFont(.captionStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -236,92 +310,169 @@ struct ChoreTaskCardView: View {
                         Text("2m Timer")
                             .themeFont(.microTag, in: theme)
                             .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5.5)
                     }
-                    .buttonStyle(TactileActionButtonStyle(fill: theme.warmingColor, foreground: Color(hex: "#121317"), cornerRadius: 8))
+                    .buttonStyle(
+                        TactileActionButtonStyle(
+                            fill: theme.warmingColor,
+                            foreground: theme.onWarming,
+                            cornerRadius: theme.isTerminalHUD ? 6 : 8
+                        )
+                    )
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .padding(.vertical, 7.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(theme.warmingColor.opacity(0.14))
+                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 6 : 10, style: .continuous)
+                        .fill(theme.warmingColor.opacity(theme.isDark ? 0.16 : 0.12))
                 )
             }
-
-            // Bottom Row: Wrapping Plain-English Metadata Chips + Quick Timer + Menu
-            HStack(alignment: .center, spacing: 8) {
-                FlowChipLayout(horizontalSpacing: 6, verticalSpacing: 6) {
-                    metaBadge(
-                        icon: task.energyLevel.symbolName,
-                        text: "~\(task.estimatedMinutes) min · \(task.energyLevel.badgeText)",
-                        tint: task.isQuickLowSpoonWin ? theme.freshColor : theme.secondaryInk
-                    )
-
-                    if let turnLabel = turnBadgeText {
-                        metaBadge(
-                            icon: task.assignmentMode.symbolName,
-                            text: turnLabel,
-                            tint: theme.accentSecondary
-                        )
-                    }
-
-                    if task.remindersEnabled && snapshot.isActionableToday {
-                        metaBadge(
-                            icon: task.reminderBadgeIcon,
-                            text: task.reminderIntervalSummary,
-                            tint: stageColor
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                HStack(spacing: 6) {
-                    Button {
-                        let mins = task.sprintDurationMinutes
-                        session.startBeatTheClockSprint(for: task, minutes: mins)
-                        session.presentingSprintSheetForTask = task
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "timer")
-                                .font(.system(size: 10.5, weight: .bold))
-                            Text("\(task.sprintDurationMinutes)m")
-                                .themeFont(.microTag, in: theme)
-                        }
-                        .foregroundStyle(theme.primaryInk)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 6 : 99, style: .continuous)
-                                .fill(theme.canvasSecondary)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 6 : 99, style: .continuous)
-                                .strokeBorder(theme.borderInk.opacity(0.7), lineWidth: 0.8)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .accessibilityLabel("Start \(task.sprintDurationMinutes) minute focus timer")
-
-                    Menu {
-                        choreContextMenuItems
-                    } label: {
-                        Image(systemName: "ellipsis.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundStyle(theme.secondaryInk)
-                    }
-                    .fixedSize()
-                }
-                .fixedSize(horizontal: true, vertical: false)
-            }
         }
-        .padding(15)
-        .adhousedCard(highlightTint: snapshot.isActionableToday ? stageColor : nil)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 13)
+        .adhousedCard(
+            highlightTint: isActionable ? stageColor : (isOpenPickup ? theme.accentSecondary : nil),
+            leadingStripe: isActionable ? stageColor : (isOpenPickup ? theme.accentSecondary : nil),
+            compact: !isActionable && !isOpenPickup
+        )
+    }
+
+    private var trailingTimerAndMenuCluster: some View {
+        HStack(spacing: 4) {
+            if canClaimForTaking {
+                Button {
+                    HapticsEngine.shared.playMechanicalTap()
+                    _ = try? TaskActionService.toggleTaskClaim(
+                        taskID: task.id,
+                        byMemberID: activeMember?.id,
+                        in: modelContext
+                    )
+                    HouseholdCloudSyncService.shared.pushChangesIfConnected(in: modelContext)
+                } label: {
+                    HStack(spacing: 3.5) {
+                        if let claimer = claimedMember {
+                            Text(claimer.emoji)
+                                .font(.system(size: 11))
+                            Text(claimer.id == activeMember?.id ? "Taken" : claimer.displayName)
+                                .themeFont(.microTag, in: theme)
+                                .lineLimit(1)
+                        } else {
+                            Image(systemName: "hand.raised.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("I'll Take It")
+                                .themeFont(.microTag, in: theme)
+                                .lineLimit(1)
+                        }
+                    }
+                    .foregroundStyle(claimedMember != nil ? theme.onAccentSecondary : theme.accentSecondary)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 99, style: .continuous)
+                            .fill(claimedMember != nil ? theme.accentSecondary : theme.accentSecondary.opacity(theme.isDark ? 0.16 : 0.12))
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 99, style: .continuous)
+                            .strokeBorder(theme.accentSecondary.opacity(0.45), lineWidth: 0.8)
+                    }
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .accessibilityLabel(claimedMember != nil ? "Release claim on \(task.title)" : "Mark \(task.title) I'll take it")
+            }
+
+            Button {
+                let mins = task.sprintDurationMinutes
+                session.startBeatTheClockSprint(for: task, minutes: mins)
+                session.presentingSprintSheetForTask = task
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("\(task.sprintDurationMinutes)m")
+                        .themeFont(.microTag, in: theme)
+                }
+                .foregroundStyle(theme.primaryInk)
+                .padding(.horizontal, 8.5)
+                .frame(height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 99, style: .continuous)
+                        .fill(theme.canvasSecondary)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 99, style: .continuous)
+                        .strokeBorder(theme.borderInk.opacity(0.7), lineWidth: 0.8)
+                }
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel("Start \(task.sprintDurationMinutes) minute focus timer")
+
+            Menu {
+                choreContextMenuItems
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(theme.secondaryInk)
+                    .frame(width: 32, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 99, style: .continuous)
+                            .fill(theme.canvasSecondary.opacity(0.65))
+                    )
+                    .contentShape(Rectangle())
+            }
+            .fixedSize()
+            .accessibilityLabel("More actions for \(task.title)")
+        }
+        .fixedSize()
     }
 
     @ViewBuilder
     private var choreContextMenuItems: some View {
+        if canClaimForTaking {
+            if let claimer = claimedMember {
+                Button {
+                    HapticsEngine.shared.playMechanicalTap()
+                    _ = try? TaskActionService.releaseTaskClaim(taskID: task.id, in: modelContext)
+                    HouseholdCloudSyncService.shared.pushChangesIfConnected(in: modelContext)
+                } label: {
+                    Label("Release Back to 'Up for Grabs' (Taken by \(claimer.displayName))", systemImage: "arrow.uturn.backward.circle")
+                }
+            }
+
+            if members.count > 1 {
+                ForEach(members) { member in
+                    if claimedMember?.id != member.id {
+                        Button {
+                            HapticsEngine.shared.playMechanicalTap()
+                            _ = try? TaskActionService.claimTaskForTaking(
+                                taskID: task.id,
+                                byMemberID: member.id,
+                                in: modelContext
+                            )
+                            HouseholdCloudSyncService.shared.pushChangesIfConnected(in: modelContext)
+                        } label: {
+                            Label("I'll Take It — \(member.emoji) \(member.displayName)", systemImage: "hand.raised.fill")
+                        }
+                    }
+                }
+            } else if claimedMember == nil {
+                Button {
+                    HapticsEngine.shared.playMechanicalTap()
+                    _ = try? TaskActionService.claimTaskForTaking(
+                        taskID: task.id,
+                        byMemberID: activeMember?.id,
+                        in: modelContext
+                    )
+                    HouseholdCloudSyncService.shared.pushChangesIfConnected(in: modelContext)
+                } label: {
+                    Label("Mark 'I'll Take It' for This Week", systemImage: "hand.raised.fill")
+                }
+            }
+            Divider()
+        }
+
         if snapshot.isActionableToday {
             Button {
                 HapticsEngine.shared.playMechanicalTap()
@@ -333,7 +484,7 @@ struct ChoreTaskCardView: View {
             Button {
                 session.deferringTask = task
             } label: {
-                Label("Do Tomorrow or Pause Until Date…", systemImage: "sunrise")
+                Label("Move to Tomorrow or Pause Until Date…", systemImage: "sunrise")
             }
             Divider()
         }
@@ -353,11 +504,26 @@ struct ChoreTaskCardView: View {
         }
     }
 
+    private var statusAndAttributionSummary: String {
+        var segments: [String] = []
+        if snapshot.isActionableToday {
+            segments.append(snapshot.stage.label)
+        }
+        segments.append(attributionAndCadenceLine)
+        if (task.remindersEnabled && snapshot.isActionableToday) || snapshot.isOpenFlexiblePickup {
+            segments.append(task.reminderIntervalSummary)
+        }
+        return segments.joined(separator: " · ")
+    }
+
     private var attributionAndCadenceLine: String {
-        if let who = lastCompletedMember, let lastDone = task.lastCompletedAt {
+        if let who = lastCompletedMember, let lastDone = task.lastCompletedAt, !snapshot.isOpenFlexiblePickup {
             let days = max(0, Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: lastDone), to: Calendar.current.startOfDay(for: .now)).day ?? 0)
-            let when = days == 0 ? "today" : (days == 1 ? "yesterday" : "\(days) days ago")
+            let when = days == 0 ? "today" : (days == 1 ? "yesterday" : "\(days)d ago")
             let modePhrase: String = {
+                if task.scheduleMode == .flexibleWhenAble {
+                    return "when able"
+                }
                 guard task.scheduleMode == .rollingFromLastDone else { return "specific days" }
                 if task.intervalCount == 1 && task.intervalUnit == .days { return "daily" }
                 if (task.intervalCount == 7 && task.intervalUnit == .days) || (task.intervalCount == 1 && task.intervalUnit == .weeks) {
@@ -372,10 +538,16 @@ struct ChoreTaskCardView: View {
     }
 
     private var turnBadgeText: String? {
+        if let claimer = claimedMember {
+            if claimer.id == activeMember?.id && members.count <= 1 {
+                return "Taken for this week"
+            }
+            return "Taken by \(claimer.emoji) \(claimer.displayName)"
+        }
         guard members.count > 1 else { return nil }
         switch task.assignmentMode {
         case .anyone:
-            return "Anyone"
+            return snapshot.isOpenFlexiblePickup ? "Up for grabs" : nil
         case .assigned:
             guard let owner = responsibleMember else { return nil }
             return "\(owner.emoji) \(owner.displayName)"
@@ -385,28 +557,6 @@ struct ChoreTaskCardView: View {
                 return "\(owner.emoji) Your turn"
             }
             return "\(owner.emoji) \(owner.displayName)'s turn"
-        }
-    }
-
-    private func metaBadge(icon: String, text: String, tint: Color) -> some View {
-        let chipRadius: CGFloat = theme.isTerminalHUD ? 5 : 99
-        return HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 9.5, weight: .bold))
-            Text(text)
-                .themeFont(.captionStrong, in: theme)
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 8.5)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: chipRadius, style: .continuous)
-                .fill(tint.opacity(theme.isDark ? 0.17 : 0.11))
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: chipRadius, style: .continuous)
-                .strokeBorder(tint.opacity(theme.isTerminalHUD ? 0.30 : 0.18), lineWidth: 0.85)
         }
     }
 }

@@ -103,6 +103,9 @@ public enum ThemeTextStyle: Sendable {
     case captionStrong
     case caption
     case microTag
+
+    public static let chip: ThemeTextStyle = .pillLabel
+    public static let hudLabel: ThemeTextStyle = .microTag
 }
 
 public extension ADHOUSEDThemeTokens {

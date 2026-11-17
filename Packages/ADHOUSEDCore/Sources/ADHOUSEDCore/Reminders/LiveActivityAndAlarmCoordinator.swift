@@ -16,6 +16,9 @@ public final class ReminderCoordinator {
     public private(set) var activeLiveActivityCount: Int = 0
     public private(set) var activeCutoffAlarmCount: Int = 0
 
+    private var isReconciling: Bool = false
+    private var pendingReconcileRequest: (context: ModelContext, now: Date)? = nil
+
     private init() {}
 
     /// Full reconciliation across all 3 reminder persistence tiers:
@@ -23,24 +26,32 @@ public final class ReminderCoordinator {
     /// 2. Pinned Lock Screen Live Activities (`ActivityKit`) for Tier 2 & Tier 3 due tasks
     /// 3. Cutoff System Alarms (`AlarmKit`) for Tier 3 due tasks
     public func reconcileAll(in context: ModelContext, now: Date = .now) async {
-        // Apply any rolling interval shifts for completed Vacation / Break windows first
+        if isReconciling {
+            pendingReconcileRequest = (context, now)
+            return
+        }
+        isReconciling = true
+        defer { isReconciling = false }
+
+        var nextRequest: (context: ModelContext, now: Date)? = (context, now)
+        while let request = nextRequest {
+            pendingReconcileRequest = nil
+            await performReconcile(in: request.context, now: request.now)
+            nextRequest = pendingReconcileRequest
+        }
+    }
+
+    private func performReconcile(in context: ModelContext, now: Date) async {
+        // Apply any rolling interval shifts for completed Vacation / Break windows and auto-expire elapsed claims first
         try? TaskActionService.reconcileElapsedVacationBreaks(in: context, now: now)
+        _ = try? TaskActionService.reconcileExpiredClaims(in: context, now: now)
 
         let household = (try? context.fetch(FetchDescriptor<Household>()))?.first
         let members = (try? context.fetch(FetchDescriptor<HouseholdMember>())) ?? []
         let tasks = (try? context.fetch(FetchDescriptor<ChoreTask>())) ?? []
         let activeMemberID = ADHOUSEDPreferences.shared.activeMemberID
 
-        // Tier 1: Recompute & schedule 56-slot rolling Time-Sensitive notification cascade
-        let slots = NagSlotPlanner.computeSlots(
-            tasks: tasks,
-            household: household,
-            activeMemberID: activeMemberID,
-            now: now
-        )
-        await NagBudgetScheduler.shared.applySchedule(slots: slots, now: now)
-
-        // Tier 2: Reconcile pinned Lock Screen Live Activities
+        // Tier 2: Reconcile pinned Lock Screen Live Activities first so Lock Screen updates immediately
         #if os(iOS)
         await reconcileChoreNagLiveActivities(
             tasks: tasks,
@@ -51,9 +62,18 @@ public final class ReminderCoordinator {
         )
         #endif
 
-        // Tier 3: Reconcile AlarmKit Cutoff System Alarms
+        // Tier 1: Recompute & schedule 56-slot rolling Time-Sensitive notification cascade
+        let slots = NagSlotPlanner.computeSlots(
+            tasks: tasks,
+            household: household,
+            activeMemberID: activeMemberID,
+            now: now
+        )
+        await NagBudgetScheduler.shared.applySchedule(slots: slots, now: now)
+
+        // Tier 3: Reconcile AlarmKit Cutoff System Alarms (main app process only)
         #if canImport(AlarmKit) && os(iOS)
-        if #available(iOS 26.1, *) {
+        if SharedAppGroup.isMainAppProcess, #available(iOS 26.1, *) {
             await reconcileCutoffAlarms(
                 tasks: tasks,
                 household: household,
@@ -86,9 +106,10 @@ public final class ReminderCoordinator {
         let stickyEligible = FreshnessCalculator.sortedByUrgency(
             tasks: tasks.filter {
                 !$0.isArchived &&
+                $0.scheduleMode != .flexibleWhenAble &&
                 $0.remindersEnabled &&
                 ($0.intensityTier == .stickyLiveActivity || $0.intensityTier == .cutoffSystemAlarm) &&
-                $0.isActionable(forMemberID: activeMemberID)
+                $0.isActionable(forMemberID: activeMemberID, at: now)
             },
             forMemberID: activeMemberID,
             now: now
@@ -113,7 +134,7 @@ public final class ReminderCoordinator {
         for (taskIDStr, entry) in wantedByID {
             let task = entry.task
             let snap = entry.snapshot
-            let owner = task.responsibleMemberID.flatMap { membersByID[$0] }
+            let owner = task.responsibleMemberID(at: now).flatMap { membersByID[$0] }
             let pausedDate = [task.pausedUntil, globalPauseDate].compactMap { $0 }.max()
             let isPaused = globalPaused || task.isTaskPaused(at: now)
 
@@ -130,7 +151,7 @@ public final class ReminderCoordinator {
 
             if let existing = remainingByID[taskIDStr] {
                 await existing.update(ActivityContent(state: state, staleDate: nil))
-            } else {
+            } else if SharedAppGroup.isMainAppProcess {
                 let attrs = ChoreNagActivityAttributes(
                     taskIDString: taskIDStr,
                     taskTitle: task.title,
@@ -180,6 +201,19 @@ public final class ReminderCoordinator {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
+
+    public func endLiveActivitiesForTask(taskID: UUID, endSprints: Bool = true) async {
+        let targetID = taskID.uuidString
+        for activity in Activity<ChoreNagActivityAttributes>.activities where activity.attributes.taskIDString == targetID {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+        if endSprints {
+            for activity in Activity<SprintTimerActivityAttributes>.activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+        activeLiveActivityCount = Activity<ChoreNagActivityAttributes>.activities.count
+    }
     #endif
 
     // MARK: - Tier 3 AlarmKit Cutoff System Alarms
@@ -211,12 +245,15 @@ public final class ReminderCoordinator {
         let startOfToday = calendar.startOfDay(for: now)
         let eligibleTasks = tasks.filter { task in
             guard !task.isArchived,
+                  task.scheduleMode != .flexibleWhenAble,
                   task.remindersEnabled,
                   task.intensityTier == .cutoffSystemAlarm,
-                  task.isActionable(forMemberID: activeMemberID) else {
+                  task.isActionable(forMemberID: activeMemberID, at: now) else {
                 return false
             }
-            let snap = FreshnessCalculator.snapshot(for: task, now: now, calendar: calendar)
+            let evalDate = max(now, task.pausedUntil ?? now)
+            guard evalDate <= now.addingTimeInterval(86_400) else { return false }
+            let snap = FreshnessCalculator.snapshot(for: task, now: evalDate, activeVacationBreak: nil, calendar: calendar)
             return snap.isActionableToday
         }
 

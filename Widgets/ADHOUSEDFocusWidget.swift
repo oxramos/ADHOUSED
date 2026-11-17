@@ -15,6 +15,7 @@ struct WidgetChoreRowItem: Identifiable, Sendable {
     let cadenceSummary: String
     let turnBadge: String?
     let isInUndoGraceState: Bool
+    let isCompletedOrUpcoming: Bool
 }
 
 struct ADHOUSEDFocusTimelineEntry: TimelineEntry {
@@ -34,43 +35,78 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: ADHOUSEDWidgetConfigIntent, in context: Context) async -> ADHOUSEDFocusTimelineEntry {
-        await buildEntry(for: configuration, at: .now)
+        await buildSnapshotEntry(for: configuration, isPreview: context.isPreview)
     }
 
     func timeline(for configuration: ADHOUSEDWidgetConfigIntent, in context: Context) async -> Timeline<ADHOUSEDFocusTimelineEntry> {
-        let now = Date()
-        let (currentEntry, earliestUndoExpiry) = await buildEntryWithExpiry(for: configuration, at: now)
-
-        var entries: [ADHOUSEDFocusTimelineEntry] = [currentEntry]
-        if let expiry = earliestUndoExpiry, expiry > now {
-            let postGraceDate = expiry.addingTimeInterval(0.4)
-            let (rotatedEntry, _) = await buildEntryWithExpiry(for: configuration, at: postGraceDate)
-            entries.append(rotatedEntry)
-        }
-
-        let nextRefresh = Calendar.current.date(byAdding: .minute, value: 20, to: now) ?? now.addingTimeInterval(1200)
-        return Timeline(entries: entries, policy: .after(nextRefresh))
+        await buildTimelineEntries(for: configuration, at: Date())
     }
 
     @MainActor
-    private func buildEntry(
+    private func buildSnapshotEntry(
         for configuration: ADHOUSEDWidgetConfigIntent,
-        at referenceDate: Date
-    ) async -> ADHOUSEDFocusTimelineEntry {
-        await buildEntryWithExpiry(for: configuration, at: referenceDate).0
+        isPreview: Bool
+    ) -> ADHOUSEDFocusTimelineEntry {
+        let container = try? SharedAppGroup.makeModelContainer()
+        return withExtendedLifetime(container) {
+            let entry = buildEntryWithExpiry(for: configuration, at: .now, container: container).entry
+            if isPreview && entry.items.isEmpty {
+                return sampleEntry(
+                    at: .now,
+                    themePreset: entry.themePreset,
+                    colorSchemePreference: entry.colorSchemePreference,
+                    colorOverrides: entry.colorOverrides,
+                    bionicReadingEnabled: entry.bionicReadingEnabled
+                )
+            }
+            return entry
+        }
+    }
+
+    @MainActor
+    private func buildTimelineEntries(
+        for configuration: ADHOUSEDWidgetConfigIntent,
+        at now: Date
+    ) -> Timeline<ADHOUSEDFocusTimelineEntry> {
+        let container = try? SharedAppGroup.makeModelContainer()
+        return withExtendedLifetime(container) {
+            let (currentEntry, earliestUndoExpiry, nextBreakTransition) = buildEntryWithExpiry(
+                for: configuration,
+                at: now,
+                container: container
+            )
+
+            var entries: [ADHOUSEDFocusTimelineEntry] = [currentEntry]
+            if let expiry = earliestUndoExpiry, expiry > now {
+                let postGraceDate = expiry.addingTimeInterval(0.4)
+                let (rotatedEntry, _, _) = buildEntryWithExpiry(
+                    for: configuration,
+                    at: postGraceDate,
+                    container: container
+                )
+                entries.append(rotatedEntry)
+            }
+
+            var nextRefresh = Calendar.current.date(byAdding: .minute, value: 20, to: now) ?? now.addingTimeInterval(1200)
+            if let breakTransition = nextBreakTransition, breakTransition > now, breakTransition < nextRefresh {
+                nextRefresh = breakTransition.addingTimeInterval(1.0)
+            }
+            return Timeline(entries: entries, policy: .after(nextRefresh))
+        }
     }
 
     @MainActor
     private func buildEntryWithExpiry(
         for configuration: ADHOUSEDWidgetConfigIntent,
-        at referenceDate: Date
-    ) async -> (ADHOUSEDFocusTimelineEntry, Date?) {
+        at referenceDate: Date,
+        container: ModelContainer?
+    ) -> (entry: ADHOUSEDFocusTimelineEntry, earliestUndoExpiry: Date?, nextBreakTransition: Date?) {
         let prefs = ADHOUSEDPreferences.shared
         prefs.reloadFromSharedDefaults()
         let currentOverrides = prefs.colorOverrides(for: prefs.themePreset)
 
-        guard let container = try? SharedAppGroup.makeModelContainer() else {
-            return (sampleEntry(at: referenceDate), nil)
+        guard let container else {
+            return (sampleEntry(at: referenceDate), nil, nil)
         }
         let context = container.mainContext
         let allTasks = ((try? context.fetch(FetchDescriptor<ChoreTask>())) ?? []).filter { !$0.isArchived }
@@ -78,11 +114,19 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
         let membersByID = Dictionary(uniqueKeysWithValues: members.map { ($0.id, $0) })
         let activeMemberID = configuration.onlyMyActionableTasks ? prefs.activeMemberID : nil
 
+        let activeBreak = prefs.activeVacationBreak(at: referenceDate)
+        let nextBreakTransition: Date? = {
+            if let activeBreak {
+                return activeBreak.endDate
+            }
+            return prefs.nextUpcomingVacationBreak(at: referenceDate)?.startDate
+        }()
+
         if allTasks.isEmpty {
             return (
                 ADHOUSEDFocusTimelineEntry(
                     date: referenceDate,
-                    headerLabel: "ADHOUSED",
+                    headerLabel: activeBreak.map { "⏸ \($0.title.uppercased())" } ?? "ADHOUSED",
                     items: [],
                     totalDueCount: 0,
                     themePreset: prefs.themePreset,
@@ -90,7 +134,8 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
                     colorOverrides: currentOverrides,
                     bionicReadingEnabled: prefs.bionicReadingEnabled
                 ),
-                nil
+                nil,
+                nextBreakTransition
             )
         }
 
@@ -101,17 +146,19 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
         case .topDueQueue:
             header = "DUE TODAY"
             candidateTasks = allTasks.filter {
-                !configuration.onlyMyActionableTasks || $0.isActionable(forMemberID: activeMemberID) || $0.hasActiveUndoGraceWindow(at: referenceDate)
+                !configuration.onlyMyActionableTasks || $0.isActionable(forMemberID: activeMemberID, at: referenceDate) || $0.hasActiveUndoGraceWindow(at: referenceDate)
             }
         case .lowSpoonsQuickWins:
             header = "QUICK & EASY (≤5M)"
             candidateTasks = allTasks.filter {
-                $0.isQuickLowSpoonWin && (!configuration.onlyMyActionableTasks || $0.isActionable(forMemberID: activeMemberID) || $0.hasActiveUndoGraceWindow(at: referenceDate))
+                $0.isQuickLowSpoonWin && (!configuration.onlyMyActionableTasks || $0.isActionable(forMemberID: activeMemberID, at: referenceDate) || $0.hasActiveUndoGraceWindow(at: referenceDate))
             }
         case .roomFilter:
             let room = configuration.roomFilter.roomCategory
             header = room.title.uppercased()
-            candidateTasks = allTasks.filter { $0.room == room }
+            candidateTasks = allTasks.filter {
+                $0.room == room && (!configuration.onlyMyActionableTasks || $0.isActionable(forMemberID: activeMemberID, at: referenceDate) || $0.hasActiveUndoGraceWindow(at: referenceDate))
+            }
         case .pinnedChore:
             header = "PINNED CHORE"
             if let pinnedID = configuration.pinnedChore?.id {
@@ -127,34 +174,52 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
             now: referenceDate
         )
 
-        let activeBreak = prefs.activeVacationBreak(at: referenceDate)
         let dueOnly = sorted.filter { $0.snapshot.isActionableToday || $0.task.hasActiveUndoGraceWindow(at: referenceDate) }
-        let chosenSource = (dueOnly.isEmpty && (configuration.displayMode == .pinnedChore || configuration.displayMode == .roomFilter))
-            ? Array(sorted.prefix(4))
-            : Array(dueOnly.prefix(5))
+        let actionableDueCount = dueOnly.filter { !$0.task.hasActiveUndoGraceWindow(at: referenceDate) }.count
+        let openFlexible = sorted.filter { $0.snapshot.isOpenFlexiblePickup && !$0.task.hasActiveUndoGraceWindow(at: referenceDate) }
+        let dueAndFlexible = dueOnly + openFlexible
 
-        let nextBreakTransition: Date? = {
-            if let activeBreak {
-                return activeBreak.endDate
-            }
-            return prefs.nextUpcomingVacationBreak(at: referenceDate)?.startDate
-        }()
+        let showingPinnedDone = dueAndFlexible.isEmpty && configuration.displayMode == .pinnedChore
+        let chosenSource: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)]
+        if !dueAndFlexible.isEmpty {
+            chosenSource = Array(dueAndFlexible.prefix(5))
+        } else if showingPinnedDone {
+            chosenSource = Array(sorted.prefix(1))
+        } else {
+            chosenSource = []
+        }
 
-        let earliestExpiry = (chosenSource
+        let earliestUndoExpiry = chosenSource
             .compactMap { $0.task.hasActiveUndoGraceWindow(at: referenceDate) ? $0.task.pendingUndoExpiresAt : nil }
-            + [nextBreakTransition].compactMap { $0 })
             .min()
 
-        let effectiveHeader = activeBreak != nil ? "⏸ \(activeBreak!.title.uppercased())" : header
+        let effectiveHeader: String = {
+            if let activeBreak {
+                return "⏸ \(activeBreak.title.uppercased())"
+            }
+            if dueOnly.isEmpty && !openFlexible.isEmpty && configuration.displayMode == .topDueQueue {
+                return "WHEN ABLE · UP FOR GRABS"
+            }
+            return header
+        }()
 
         let items: [WidgetChoreRowItem] = chosenSource.map { pair in
             let task = pair.task
             let snap = pair.snapshot
+            let inUndoGrace = task.hasActiveUndoGraceWindow(at: referenceDate)
+            let completedOrUpcoming = showingPinnedDone && !inUndoGrace && !snap.isActionableToday && !snap.isOpenFlexiblePickup
             let turnText: String? = {
-                guard members.count > 1, let ownerID = task.responsibleMemberID, let owner = membersByID[ownerID] else {
-                    return nil
+                if let claimedID = task.activeClaimedByMemberID(at: referenceDate),
+                   let claimer = membersByID[claimedID] {
+                    return "Taken by \(claimer.emoji) \(claimer.displayName)"
                 }
-                return "\(owner.emoji) \(owner.displayName)"
+                if members.count > 1, let ownerID = task.responsibleMemberID(at: referenceDate), let owner = membersByID[ownerID] {
+                    return "\(owner.emoji) \(owner.displayName)"
+                }
+                if snap.isOpenFlexiblePickup {
+                    return "Up for Grabs"
+                }
+                return nil
             }()
 
             return WidgetChoreRowItem(
@@ -167,7 +232,8 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
                 stage: snap.stage,
                 cadenceSummary: snap.cadenceSummary,
                 turnBadge: turnText,
-                isInUndoGraceState: task.hasActiveUndoGraceWindow(at: referenceDate)
+                isInUndoGraceState: inUndoGrace,
+                isCompletedOrUpcoming: completedOrUpcoming
             )
         }
 
@@ -176,17 +242,24 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
                 date: referenceDate,
                 headerLabel: effectiveHeader,
                 items: items,
-                totalDueCount: dueOnly.count,
+                totalDueCount: actionableDueCount,
                 themePreset: prefs.themePreset,
                 colorSchemePreference: prefs.colorSchemePreference,
                 colorOverrides: currentOverrides,
                 bionicReadingEnabled: prefs.bionicReadingEnabled
             ),
-            earliestExpiry
+            earliestUndoExpiry,
+            nextBreakTransition
         )
     }
 
-    private func sampleEntry(at date: Date) -> ADHOUSEDFocusTimelineEntry {
+    private func sampleEntry(
+        at date: Date,
+        themePreset: ThemePreset = .quietSanctuary,
+        colorSchemePreference: ColorSchemePreference = .signature,
+        colorOverrides: ThemeColorOverrides = ThemeColorOverrides(),
+        bionicReadingEnabled: Bool = false
+    ) -> ADHOUSEDFocusTimelineEntry {
         ADHOUSEDFocusTimelineEntry(
             date: date,
             headerLabel: "DUE TODAY",
@@ -201,7 +274,8 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
                     stage: .dueToday,
                     cadenceSummary: "Done yesterday · daily",
                     turnBadge: "🦊 Me",
-                    isInUndoGraceState: false
+                    isInUndoGraceState: false,
+                    isCompletedOrUpcoming: false
                 ),
                 WidgetChoreRowItem(
                     id: UUID().uuidString,
@@ -213,14 +287,15 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
                     stage: .needsAttentionNow,
                     cadenceSummary: "Done 2d ago · daily",
                     turnBadge: nil,
-                    isInUndoGraceState: false
+                    isInUndoGraceState: false,
+                    isCompletedOrUpcoming: false
                 )
             ],
             totalDueCount: 2,
-            themePreset: .quietSanctuary,
-            colorSchemePreference: .signature,
-            colorOverrides: ThemeColorOverrides(),
-            bionicReadingEnabled: false
+            themePreset: themePreset,
+            colorSchemePreference: colorSchemePreference,
+            colorOverrides: colorOverrides,
+            bionicReadingEnabled: bionicReadingEnabled
         )
     }
 }
@@ -273,7 +348,7 @@ struct ADHOUSEDFocusWidgetView: View {
     private var smallHomeWidget: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(entry.headerLabel)
+                Text(theme.hudTag(entry.headerLabel))
                     .font(.system(size: 9, weight: .black, design: theme.fontDesign))
                     .tracking(0.6)
                     .foregroundStyle(theme.secondaryInk)
@@ -282,7 +357,7 @@ struct ADHOUSEDFocusWidgetView: View {
                 if entry.totalDueCount > 0 {
                     Text("\(entry.totalDueCount)")
                         .font(.system(size: 10, weight: .black, design: theme.fontDesign))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.onDueNow)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(
@@ -294,39 +369,45 @@ struct ADHOUSEDFocusWidgetView: View {
 
             if let top = entry.items.first {
                 if top.isInUndoGraceState {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Done!", systemImage: "checkmark.seal.fill")
-                            .font(.caption.weight(.heavy))
-                            .foregroundStyle(theme.freshColor)
-                        Text(top.title)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(theme.secondaryInk)
-                            .lineLimit(2)
-                        Spacer(minLength: 2)
-                        Button(intent: UndoCompleteTaskIntent(taskIDString: top.id)) {
+                    Button(intent: UndoCompleteTaskIntent(taskIDString: top.id)) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Done!", systemImage: "checkmark.seal.fill")
+                                .themeFont(.chip, in: theme)
+                                .foregroundStyle(theme.freshColor)
+                            Text(top.title)
+                                .themeFont(.caption, in: theme)
+                                .foregroundStyle(theme.secondaryInk)
+                                .lineLimit(2)
+                            Spacer(minLength: 2)
                             HStack {
                                 Image(systemName: "arrow.uturn.backward")
                                 Text("Undo")
                             }
-                            .font(.caption.weight(.heavy))
+                            .themeFont(.chip, in: theme)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(theme.warmingColor))
-                            .foregroundStyle(.black)
+                            .background(
+                                RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                    .fill(theme.warmingColor)
+                            )
+                            .foregroundStyle(theme.onWarming)
                         }
-                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .contentShape(Rectangle())
                     }
-                } else {
-                    VStack(alignment: .leading, spacing: 5) {
+                    .buttonStyle(.plain)
+                } else if top.isCompletedOrUpcoming {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             ChoreIconBadgeView(
                                 iconSymbol: top.iconSymbol,
-                                tint: theme.roomAccent(for: top.room),
+                                tint: theme.freshColor,
                                 size: 22
                             )
-                            Text("~\(top.estimatedMinutes) min")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(theme.secondaryInk)
+                            Label("Done for today", systemImage: "checkmark.seal.fill")
+                                .font(.system(size: 10, weight: .bold, design: theme.fontDesign))
+                                .foregroundStyle(theme.freshColor)
+                                .lineLimit(1)
                         }
 
                         SalientText(
@@ -339,12 +420,41 @@ struct ADHOUSEDFocusWidgetView: View {
 
                         Spacer(minLength: 2)
 
-                        Button(intent: CompleteTaskIntent(taskIDString: top.id, fromWidgetUndoable: true)) {
+                        Text(top.cadenceSummary)
+                            .themeFont(.caption, in: theme)
+                            .foregroundStyle(theme.secondaryInk)
+                            .lineLimit(2)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    Button(intent: CompleteTaskIntent(taskIDString: top.id, fromWidgetUndoable: true)) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                ChoreIconBadgeView(
+                                    iconSymbol: top.iconSymbol,
+                                    tint: theme.roomAccent(for: top.room),
+                                    size: 22
+                                )
+                                Text("~\(top.estimatedMinutes) min")
+                                    .font(.system(size: 10, weight: .bold, design: theme.fontDesign))
+                                    .foregroundStyle(theme.secondaryInk)
+                            }
+
+                            SalientText(
+                                top.title,
+                                bionicEnabled: entry.bionicReadingEnabled,
+                                font: .subheadline.weight(.heavy),
+                                color: theme.primaryInk,
+                                lineLimit: 2
+                            )
+
+                            Spacer(minLength: 2)
+
                             HStack(spacing: 5) {
                                 Image(systemName: "checkmark.circle.fill")
                                 Text("Mark Done")
                             }
-                            .font(.caption.weight(.heavy))
+                            .themeFont(.chip, in: theme)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .background(
@@ -353,8 +463,10 @@ struct ADHOUSEDFocusWidgetView: View {
                             )
                             .foregroundStyle(theme.onAccentPrimary)
                         }
-                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             } else {
                 Spacer()
@@ -362,10 +474,10 @@ struct ADHOUSEDFocusWidgetView: View {
                     .font(.title2)
                     .foregroundStyle(theme.freshColor)
                 Text("All Caught Up!")
-                    .font(.subheadline.weight(.heavy))
+                    .themeFont(.bodyStrong, in: theme)
                     .foregroundStyle(theme.primaryInk)
                 Text("No chores due right now")
-                    .font(.caption2)
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                 Spacer()
             }
@@ -381,7 +493,7 @@ struct ADHOUSEDFocusWidgetView: View {
                     Image(systemName: theme.isTerminalHUD ? "terminal.fill" : "sparkles")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(theme.accentPrimary)
-                    Text(entry.headerLabel)
+                    Text(theme.hudTag(entry.headerLabel))
                         .font(.system(size: 10, weight: .black, design: theme.fontDesign))
                         .tracking(0.7)
                         .foregroundStyle(theme.secondaryInk)
@@ -389,7 +501,7 @@ struct ADHOUSEDFocusWidgetView: View {
                 }
                 Spacer()
                 Text(entry.totalDueCount == 0 ? "All Caught Up" : "\(entry.totalDueCount) Due")
-                    .font(.caption2.weight(.heavy))
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(entry.totalDueCount == 0 ? theme.freshColor : theme.dueNowColor)
             }
 
@@ -401,10 +513,10 @@ struct ADHOUSEDFocusWidgetView: View {
                         .foregroundStyle(theme.freshColor)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("All Chores Caught Up!")
-                            .font(.subheadline.weight(.heavy))
+                            .themeFont(.bodyStrong, in: theme)
                             .foregroundStyle(theme.primaryInk)
                         Text("Nothing due right now.")
-                            .font(.caption)
+                            .themeFont(.caption, in: theme)
                             .foregroundStyle(theme.secondaryInk)
                     }
                     Spacer()
@@ -421,26 +533,75 @@ struct ADHOUSEDFocusWidgetView: View {
         }
     }
 
+    @ViewBuilder
     private func widgetInteractiveRow(_ item: WidgetChoreRowItem) -> some View {
+        if item.isInUndoGraceState {
+            Button(intent: UndoCompleteTaskIntent(taskIDString: item.id)) {
+                widgetInteractiveRowSurface(item)
+            }
+            .buttonStyle(.plain)
+        } else if item.isCompletedOrUpcoming {
+            widgetInteractiveRowSurface(item)
+        } else {
+            Button(intent: CompleteTaskIntent(taskIDString: item.id, fromWidgetUndoable: true)) {
+                widgetInteractiveRowSurface(item)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func widgetInteractiveRowSurface(_ item: WidgetChoreRowItem) -> some View {
         HStack(spacing: 10) {
             if item.isInUndoGraceState {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(theme.freshColor)
                     .font(.headline)
                 Text("Done: \(item.title)")
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                     .lineLimit(1)
                 Spacer()
-                Button(intent: UndoCompleteTaskIntent(taskIDString: item.id)) {
-                    Text("Undo")
-                        .font(.caption2.weight(.black))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(theme.warmingColor))
-                        .foregroundStyle(.black)
+                Text("Undo")
+                    .themeFont(.caption, in: theme)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                            .fill(theme.warmingColor)
+                    )
+                    .foregroundStyle(theme.onWarming)
+            } else if item.isCompletedOrUpcoming {
+                ChoreIconBadgeView(
+                    iconSymbol: item.iconSymbol,
+                    tint: theme.freshColor,
+                    size: 28
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    SalientText(
+                        item.title,
+                        bionicEnabled: entry.bionicReadingEnabled,
+                        font: .caption.weight(.heavy),
+                        color: theme.primaryInk,
+                        lineLimit: 1
+                    )
+                    Text(item.cadenceSummary)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.secondaryInk)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
+
+                Spacer(minLength: 4)
+
+                Label("Done", systemImage: "checkmark.seal.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(theme.freshColor)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                            .fill(theme.freshColor.opacity(theme.isDark ? 0.18 : 0.12))
+                    )
             } else {
                 ChoreIconBadgeView(
                     iconSymbol: item.iconSymbol,
@@ -454,7 +615,7 @@ struct ADHOUSEDFocusWidgetView: View {
                         bionicEnabled: entry.bionicReadingEnabled,
                         font: .caption.weight(.heavy),
                         color: theme.primaryInk,
-                        lineLimit: 2
+                        lineLimit: 1
                     )
                     HStack(spacing: 5) {
                         Text("\(item.room.shortTitle) · ~\(item.estimatedMinutes) min")
@@ -469,26 +630,24 @@ struct ADHOUSEDFocusWidgetView: View {
 
                 Spacer(minLength: 4)
 
-                Button(intent: CompleteTaskIntent(taskIDString: item.id, fromWidgetUndoable: true)) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .black))
-                        Text("Done")
-                            .font(.system(size: 11, weight: .heavy))
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
-                            .fill(theme.accentPrimary)
-                    )
-                    .foregroundStyle(theme.onAccentPrimary)
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .black))
+                    Text("Done")
+                        .font(.system(size: 11, weight: .heavy))
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                        .fill(theme.accentPrimary)
+                )
+                .foregroundStyle(theme.onAccentPrimary)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
+        .contentShape(Rectangle())
         .background(
             RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 8 : 12, style: .continuous)
                 .fill(theme.cardSurface)
@@ -565,15 +724,27 @@ struct ADHOUSEDFocusWidgetView: View {
             AccessoryWidgetBackground()
             if let top = entry.items.first {
                 let sfSym = ChoreIconCatalog.fallbackSystemSymbol(for: top.iconSymbol)
-                Button(intent: CompleteTaskIntent(taskIDString: top.id, fromWidgetUndoable: true)) {
-                    VStack(spacing: 1) {
-                        Image(systemName: top.isInUndoGraceState ? "arrow.uturn.backward" : sfSym)
-                            .font(.caption.weight(.bold))
-                        Text("\(entry.totalDueCount)")
-                            .font(.caption2.weight(.black))
+                if top.isInUndoGraceState {
+                    Button(intent: UndoCompleteTaskIntent(taskIDString: top.id)) {
+                        VStack(spacing: 1) {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.caption.weight(.bold))
+                            Text("UNDO")
+                                .font(.system(size: 8, weight: .black))
+                        }
                     }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(intent: CompleteTaskIntent(taskIDString: top.id, fromWidgetUndoable: true)) {
+                        VStack(spacing: 1) {
+                            Image(systemName: sfSym)
+                                .font(.caption.weight(.bold))
+                            Text("\(entry.totalDueCount)")
+                                .font(.caption2.weight(.black))
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             } else {
                 Image(systemName: "checkmark")
                     .font(.headline.weight(.bold))

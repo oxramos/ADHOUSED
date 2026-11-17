@@ -2,7 +2,12 @@ import Foundation
 import UserNotifications
 
 public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
-    public var id: String { "\(taskID.uuidString)-\(Int(fireDate.timeIntervalSince1970))" }
+    public var id: String {
+        if isWeeklyDigestSummary {
+            return "digest-\(Int(fireDate.timeIntervalSince1970))"
+        }
+        return "\(taskID.uuidString)-\(Int(fireDate.timeIntervalSince1970))"
+    }
     public let taskID: UUID
     public let taskTitle: String
     public let roomTitle: String
@@ -11,6 +16,8 @@ public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
     public let nagIntervalMinutes: Int
     public let estimatedMinutes: Int
     public let intensityTier: ReminderIntensityTier
+    public let isWeeklyDigestSummary: Bool
+    public let bundledTaskTitles: [String]
 
     public init(
         taskID: UUID,
@@ -20,7 +27,9 @@ public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
         sequenceIndex: Int,
         nagIntervalMinutes: Int,
         estimatedMinutes: Int,
-        intensityTier: ReminderIntensityTier
+        intensityTier: ReminderIntensityTier,
+        isWeeklyDigestSummary: Bool = false,
+        bundledTaskTitles: [String] = []
     ) {
         self.taskID = taskID
         self.taskTitle = taskTitle
@@ -30,6 +39,8 @@ public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
         self.nagIntervalMinutes = nagIntervalMinutes
         self.estimatedMinutes = estimatedMinutes
         self.intensityTier = intensityTier
+        self.isWeeklyDigestSummary = isWeeklyDigestSummary
+        self.bundledTaskTitles = bundledTaskTitles
     }
 }
 
@@ -52,6 +63,7 @@ public enum NagSlotPlanner {
         household: Household?,
         activeMemberID: UUID?,
         vacationBreaks: [VacationBreakWindow]? = nil,
+        openChoresDigestConfig: OpenChoresDigestConfig? = nil,
         maxSlots: Int = NagNotificationConstants.maxBudgetSlots,
         horizonHours: Int = 36,
         now: Date = .now,
@@ -63,12 +75,15 @@ public enum NagSlotPlanner {
         let resolvedBreaks = (vacationBreaks ?? ADHOUSEDPreferences.shared.activeOrUpcomingVacationBreaks(at: now))
             .filter { $0.endDate > now }
             .sorted { $0.startDate < $1.startDate }
+        let resolvedDigestConfig = openChoresDigestConfig ?? ADHOUSEDPreferences.shared.openChoresDigestConfig
 
         let horizonEnd = now.addingTimeInterval(Double(horizonHours) * 3600.0)
         var candidates: [PlannedNagSlot] = []
 
         for task in tasks where !task.isArchived && task.remindersEnabled {
-            guard task.isActionable(forMemberID: activeMemberID) else { continue }
+            // Flexible "When Able" chores never use repeating per-chore nag cascades!
+            guard task.scheduleMode != .flexibleWhenAble else { continue }
+            guard task.isActionable(forMemberID: activeMemberID, at: now) else { continue }
             // Evaluate raw snapshot without active break override so slots immediately after a break ends are still planned if within horizon
             let rawSnap = FreshnessCalculator.snapshot(for: task, now: now, activeVacationBreak: nil, calendar: calendar)
 
@@ -132,6 +147,72 @@ public enum NagSlotPlanner {
             }
         }
 
+        // Schedule gentle weekly/semi-regular summary pings ("X chores open this week") for open `.flexibleWhenAble` chores
+        var digestSlots: [PlannedNagSlot] = []
+        if resolvedDigestConfig.isEnabled {
+            let openFlexibleTasks = tasks.filter { task in
+                guard !task.isArchived,
+                      task.scheduleMode == .flexibleWhenAble,
+                      task.remindersEnabled,
+                      !task.isTaskPaused(at: now),
+                      task.isActionable(forMemberID: activeMemberID, at: now) else {
+                    return false
+                }
+                let snap = FreshnessCalculator.snapshot(for: task, now: now, activeVacationBreak: nil, calendar: calendar)
+                return snap.isOpenFlexiblePickup
+            }
+
+            if let firstOpen = openFlexibleTasks.first {
+                let bundledTitles = openFlexibleTasks.map(\.title)
+                let totalMins = openFlexibleTasks.reduce(0) { $0 + $1.estimatedMinutes }
+                let targetWeekdays = Set(resolvedDigestConfig.weekdays.isEmpty ? [2, 5] : resolvedDigestConfig.weekdays)
+                let startOfToday = calendar.startOfDay(for: now)
+                var digestSeq = 1
+
+                for dayOffset in 0...7 where digestSlots.count < 4 {
+                    guard let candidateDay = calendar.date(byAdding: .day, value: dayOffset, to: startOfToday) else { continue }
+                    let weekday = calendar.component(.weekday, from: candidateDay)
+                    guard targetWeekdays.contains(weekday) else { continue }
+
+                    let minsFromMidnight = resolvedDigestConfig.hour * 60 + resolvedDigestConfig.minute
+                    let rawFire = candidateDay.addingTimeInterval(Double(minsFromMidnight * 60))
+                    guard rawFire > now.addingTimeInterval(60) else { continue }
+                    if let globalPause = globalPauseUntil, rawFire < globalPause {
+                        continue
+                    }
+
+                    let clampedFire = advancePastVacationBreaks(
+                        date: clampToAwakeWindow(
+                            date: rawFire,
+                            awakeStartMinutes: awakeStart,
+                            awakeEndMinutes: awakeEnd,
+                            calendar: calendar
+                        ),
+                        breaks: resolvedBreaks,
+                        awakeStartMinutes: awakeStart,
+                        awakeEndMinutes: awakeEnd,
+                        calendar: calendar
+                    )
+
+                    digestSlots.append(
+                        PlannedNagSlot(
+                            taskID: firstOpen.id,
+                            taskTitle: firstOpen.title,
+                            roomTitle: firstOpen.room.title,
+                            fireDate: clampedFire,
+                            sequenceIndex: digestSeq,
+                            nagIntervalMinutes: 0,
+                            estimatedMinutes: totalMins,
+                            intensityTier: .gentlePings,
+                            isWeeklyDigestSummary: true,
+                            bundledTaskTitles: bundledTitles
+                        )
+                    )
+                    digestSeq += 1
+                }
+            }
+        }
+
         // Chronological sort so soonest alerts across ALL due tasks always get guaranteed slots in iOS's 64-slot queue
         candidates.sort { lhs, rhs in
             if abs(lhs.fireDate.timeIntervalSince(rhs.fireDate)) > 1 {
@@ -140,7 +221,11 @@ public enum NagSlotPlanner {
             return lhs.intensityTier.rawValue > rhs.intensityTier.rawValue
         }
 
-        return Array(candidates.prefix(maxSlots))
+        let reservedForDigest = min(maxSlots, digestSlots.count)
+        let perTaskBudget = max(0, maxSlots - reservedForDigest)
+        var combined = Array(candidates.prefix(perTaskBudget)) + Array(digestSlots.prefix(reservedForDigest))
+        combined.sort { $0.fireDate < $1.fireDate }
+        return combined
     }
 
     /// Advances any notification fire time that lands inside an active or scheduled Vacation/Break window
@@ -193,6 +278,16 @@ public enum NagSlotPlanner {
     }
 
     public static func notificationCopy(for slot: PlannedNagSlot) -> (title: String, body: String) {
+        if slot.isWeeklyDigestSummary {
+            let count = max(1, slot.bundledTaskTitles.count)
+            let title = count == 1 ? "1 Chore Open This Week" : "\(count) Chores Open This Week"
+            let previewTitles = (slot.bundledTaskTitles.isEmpty ? [slot.taskTitle] : Array(slot.bundledTaskTitles.prefix(3)))
+                .joined(separator: ", ")
+            let moreSuffix = count > 3 ? " +\(count - 3) more" : ""
+            let body = "Pick up when able: \(previewTitles)\(moreSuffix) — tap to claim one or mark Done."
+            return (title, body)
+        }
+
         let title: String
         if slot.sequenceIndex == 1 {
             title = "Due Today: \(slot.taskTitle)"
@@ -285,11 +380,12 @@ public final class NagBudgetScheduler {
             content.body = copy.body
             content.sound = .default
             content.categoryIdentifier = NagNotificationConstants.categoryIdentifier
-            content.interruptionLevel = .timeSensitive
-            content.relevanceScore = slot.intensityTier == .cutoffSystemAlarm ? 1.0 : 0.85
+            content.interruptionLevel = slot.isWeeklyDigestSummary ? .active : .timeSensitive
+            content.relevanceScore = slot.isWeeklyDigestSummary ? 0.55 : (slot.intensityTier == .cutoffSystemAlarm ? 1.0 : 0.85)
             content.userInfo = [
                 "taskID": slot.taskID.uuidString,
-                "sequenceIndex": slot.sequenceIndex
+                "sequenceIndex": slot.sequenceIndex,
+                "isWeeklyDigestSummary": slot.isWeeklyDigestSummary
             ]
 
             let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: slot.fireDate)

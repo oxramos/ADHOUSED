@@ -20,7 +20,7 @@ struct FreshnessBatteryStreamView: View {
             if session.lowSpoonsFilterEnabled && !task.isQuickLowSpoonWin {
                 return false
             }
-            if !session.showEveryoneChores && members.count > 1 && !task.isActionable(forMemberID: activeMember?.id) {
+            if !session.showEveryoneChores && members.count > 1 && !task.isActionable(forMemberID: activeMember?.id) && !task.isFlexibleWhenAble {
                 return false
             }
             return true
@@ -31,6 +31,7 @@ struct FreshnessBatteryStreamView: View {
     var body: some View {
         let activeDepleting = prioritizedStream.filter { $0.snapshot.isActionableToday || $0.snapshot.batteryFill <= 0.55 }
         let stillFresh = prioritizedStream.filter { !$0.snapshot.isActionableToday && $0.snapshot.batteryFill > 0.55 }
+        let isFiltered = session.selectedRoom != nil || session.lowSpoonsFilterEnabled
 
         VStack(alignment: .leading, spacing: 14) {
             DimensionalSectionHeader(
@@ -44,18 +45,40 @@ struct FreshnessBatteryStreamView: View {
             }
 
             if activeDepleting.isEmpty {
-                HStack(spacing: 12) {
-                    Image(systemName: "battery.100percent.bolt")
-                        .font(.title2)
-                        .foregroundStyle(theme.freshColor)
-                    Text("Every chore in this view is well-charged right now!")
-                        .themeFont(.subheadlineStrong, in: theme)
-                        .foregroundStyle(theme.primaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 11) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "battery.100percent.bolt")
+                            .font(.title2)
+                            .foregroundStyle(theme.freshColor)
+                        Text("Every chore in this view is well-charged right now!")
+                            .themeFont(.subheadlineStrong, in: theme)
+                            .foregroundStyle(theme.primaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+
+                    if isFiltered {
+                        Button {
+                            HapticsEngine.shared.playMechanicalTap()
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                                session.selectedRoom = nil
+                                session.lowSpoonsFilterEnabled = false
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("Show All Rooms & Chores")
+                                    .themeFont(.pillLabel, in: theme)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                        }
+                        .buttonStyle(TactileActionButtonStyle(fill: theme.cardElevatedSurface, foreground: theme.primaryInk))
+                    }
                 }
                 .padding(16)
-                .adhousedCard(highlightTint: theme.freshColor)
+                .adhousedCard(highlightTint: theme.freshColor, leadingStripe: theme.freshColor)
             } else {
                 ForEach(activeDepleting, id: \.task.id) { pair in
                     ChoreTaskCardView(
@@ -70,7 +93,7 @@ struct FreshnessBatteryStreamView: View {
             }
 
             if !stillFresh.isEmpty {
-                VStack(alignment: .leading, spacing: 11) {
+                VStack(alignment: .leading, spacing: 10) {
                     Button {
                         HapticsEngine.shared.playMechanicalTap()
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
@@ -104,7 +127,6 @@ struct FreshnessBatteryStreamView: View {
                                 activeMember: activeMember,
                                 displayStyle: .batteryStreamRow
                             )
-                            .opacity(0.84)
                         }
                     }
                 }

@@ -15,17 +15,18 @@ ADHOUSED is a native iOS (`Swift 6` / `SwiftUI` / `SwiftData` / `WidgetKit` / `A
 - **Vacation & Break Mode (`From Date & Time → Until Date & Time`)**: Designate any start and end Date & Time (or 1-tap presets like **🏡 Countryside Weekend**, **⛺ 3-Day Trip**, **🌴 7-Day Vacation**, **🌙 Rest of Today**, or **☕ 3 Hours**) to pause chores and silence all persistent notifications, Lock Screen Live Activities, and Cutoff Alarms while away—with automatic chore freshness decay freeze so you never return from a trip to a wall of overdue chores.
 
 ### 2. 1-Tap Home Screen, Lock Screen & StandBy Widgets (`AppIntents`)
-- **Zero-App-Open Completion**: Interactive `Button(intent: CompleteChoreTaskIntent(...))` widgets across `systemSmall`, `systemMedium`, `accessoryRectangular`, and `accessoryCircular` families.
+- **Zero-App-Open Completion**: Interactive `Button(intent: CompleteTaskIntent(...))` widgets across `systemSmall`, `systemMedium`, `systemLarge`, `accessoryRectangular`, and `accessoryCircular` families.
 - **8-Second Undo Grace Window**: Completing any task from the app or widget flips the card into an 8-second `Undo` state before committing—eliminating accidental-tap anxiety on the Lock Screen.
 
-### 3. Anti-Shame Rolling Recurrence & Shared Household Turns
+### 3. Anti-Shame Rolling Recurrence, Flexible "When Able" & Shared Household Turns
 - **Rolling Intervals (`X days after last done`)**: Completing a task resets its freshness battery to `100%` from *right now*—never punishing you with a stacked backlog of missed calendar occurrences.
+- **Flexible "When Able" (`Up for Grabs`)**: Zero-guilt chores that never become overdue, support 1-tap `"I'll Take It"` claiming with weekly auto-return, and use optional gentle weekly summary pings or stay completely silent.
 - **Fixed Calendar Schedules (`Specific weekdays`)**: Supports hard municipal or weekly cutoffs (`Mon`–`Sun`).
 - **Fair-Play Alternating Turns**: Supports Solo or Shared Household mode (`My Turn` / `Partner's Turn` / `Anyone`) with automatic turn rotation on completion and clean rollback on Undo.
 - **Anti-Avalanche Starter Catalog**: Room-by-room onboarding automatically staggers Day-1 due dates so you never start with more than 2 tasks due today.
 
-### 4. 9-Preset Multi-Family Visual Theme Engine & Five Cognitive Scaffolds
-Includes **9 complete visual presets** across **3 aesthetic families** (`Signature | Auto | Light | Dark`), synchronized across both the main app and WidgetKit extensions:
+### 4. 21-Preset Multi-Family Visual Theme Engine & Five Cognitive Scaffolds
+Includes **21 complete visual presets** across **4 aesthetic families** (`Signature | Auto | Light | Dark`) with per-theme custom color/geometry/font overrides and bundled Omarchy Display + JetBrains Mono typography, synchronized across both the main app and WidgetKit extensions:
 - **ADHOUSED Originals**:
   - *Warm Tactile Bento* (Cozy Oat & Terracotta / Warm Espresso OLED)
   - *Chunky Neo-Brutalist Pop* (High-Salience Cream & Ink / Neon Arcade OLED)

@@ -247,8 +247,26 @@ struct ADHOUSEDCoreTests {
             }
 
             for room in RoomCategory.allCases {
-                _ = lightTokens.roomAccent(for: room)
-                _ = darkTokens.roomAccent(for: room)
+                let roomFill = lightTokens.roomAccent(for: room)
+                let roomOn = lightTokens.onRoomAccent(for: room)
+                #expect(Color.contrastRatio(between: roomOn, and: roomFill) >= 3.5)
+
+                let darkRoomFill = darkTokens.roomAccent(for: room)
+                let darkRoomOn = darkTokens.onRoomAccent(for: room)
+                #expect(Color.contrastRatio(between: darkRoomOn, and: darkRoomFill) >= 3.5)
+            }
+
+            for tokens in [lightTokens, darkTokens] {
+                #expect(Color.contrastRatio(between: tokens.primaryInk, and: tokens.cardSurface) >= 4.5)
+                #expect(Color.contrastRatio(between: tokens.primaryInk, and: tokens.canvasBackground) >= 4.5)
+                #expect(Color.contrastRatio(between: tokens.secondaryInk, and: tokens.cardSurface) >= 4.5)
+                #expect(Color.contrastRatio(between: tokens.secondaryInk, and: tokens.canvasBackground) >= 4.4)
+                #expect(Color.contrastRatio(between: tokens.onAccentPrimary, and: tokens.accentPrimary) >= 4.3)
+                #expect(Color.contrastRatio(between: tokens.onAccentSecondary, and: tokens.accentSecondary) >= 4.3)
+                #expect(Color.contrastRatio(between: tokens.onFresh, and: tokens.freshColor) >= 4.3)
+                #expect(Color.contrastRatio(between: tokens.onWarming, and: tokens.warmingColor) >= 4.3)
+                #expect(Color.contrastRatio(between: tokens.onDueNow, and: tokens.dueNowColor) >= 4.3)
+                #expect(Color.contrastRatio(between: tokens.onUrgent, and: tokens.urgentColor) >= 4.3)
             }
         }
 
@@ -446,5 +464,281 @@ struct ADHOUSEDCoreTests {
             calendar: calendar
         )
         #expect(midBreakSlots24h.isEmpty)
+    }
+
+    @Test("Flexible 'When Able' chores never become overdue, support 1-tap 'I'll Take It' claiming with weekly auto-return, and schedule gentle weekly summary pings or stay silent")
+    @MainActor
+    func flexibleWhenAbleClaimingAndDigestSummary() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let mondayMorning = calendar.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 10, minute: 0))!
+
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+
+        let household = Household(name: "Low-Friction Home", awakeStartMinutes: 8 * 60, awakeEndMinutes: 22 * 60)
+        context.insert(household)
+
+        let alex = HouseholdMember(householdID: household.id, displayName: "Alex", emoji: "🦊", sortOrder: 0)
+        let sam = HouseholdMember(householdID: household.id, displayName: "Sam", emoji: "🦦", sortOrder: 1)
+        context.insert(alex)
+        context.insert(sam)
+
+        // 1. Create a flexible "When Able" task that hasn't been done in 21 days — it must NEVER show as overdue!
+        let twentyOneDaysAgo = mondayMorning.addingTimeInterval(-21 * 86_400)
+        let flexibleTask = ChoreTask(
+            householdID: household.id,
+            title: "Wipe baseboards",
+            room: .living,
+            scheduleMode: .flexibleWhenAble,
+            intervalUnit: .days,
+            intervalCount: 7,
+            lastCompletedAt: twentyOneDaysAgo,
+            remindersEnabled: true,
+            createdAt: twentyOneDaysAgo
+        )
+        let silentFlexibleTask = ChoreTask(
+            householdID: household.id,
+            title: "Organize pantry shelf",
+            room: .kitchen,
+            scheduleMode: .flexibleWhenAble,
+            intervalUnit: .days,
+            intervalCount: 14,
+            lastCompletedAt: nil,
+            remindersEnabled: false,
+            createdAt: mondayMorning
+        )
+        context.insert(flexibleTask)
+        context.insert(silentFlexibleTask)
+        try context.save()
+
+        let openSnap = FreshnessCalculator.snapshot(for: flexibleTask, now: mondayMorning, calendar: calendar)
+        #expect(openSnap.isOpenFlexiblePickup == true)
+        #expect(openSnap.isActionableToday == false)
+        #expect(openSnap.stage == .warming) // Never .needsAttentionNow (overdue)!
+        #expect(openSnap.shortElapsedBadge == "When Able")
+        #expect(flexibleTask.reminderIntervalSummary == "Weekly summary ping")
+        #expect(silentFlexibleTask.reminderIntervalSummary == "No reminders · Silent")
+
+        // 2. Claiming "For Taking" ("I'll Take It") by Alex
+        let claimed = try TaskActionService.claimTaskForTaking(
+            taskID: flexibleTask.id,
+            byMemberID: alex.id,
+            in: context,
+            now: mondayMorning,
+            calendar: calendar
+        )
+        #expect(claimed == true)
+        #expect(flexibleTask.activeClaimedByMemberID(at: mondayMorning) == alex.id)
+        #expect(flexibleTask.isClaimed(by: alex.id, at: mondayMorning) == true)
+        #expect(flexibleTask.isActionable(forMemberID: alex.id, at: mondayMorning) == true)
+        #expect(flexibleTask.isActionable(forMemberID: sam.id, at: mondayMorning) == false)
+
+        // Auto-returns to the open pool after the week/cycle ends
+        let nextWeek = mondayMorning.addingTimeInterval(8 * 86_400)
+        #expect(flexibleTask.activeClaimedByMemberID(at: nextWeek) == nil)
+
+        // 3. Completing a claimed task clears the claim, and 1-tap Undo restores the claim!
+        _ = try TaskActionService.completeTask(
+            taskID: flexibleTask.id,
+            byMemberID: alex.id,
+            enableWidgetUndoWindow: true,
+            in: context,
+            now: mondayMorning
+        )
+        #expect(flexibleTask.claimedByMemberID == nil)
+        let doneSnap = FreshnessCalculator.snapshot(for: flexibleTask, now: mondayMorning, calendar: calendar)
+        #expect(doneSnap.isOpenFlexiblePickup == false)
+        #expect(doneSnap.stage == .fresh)
+
+        let undone = try TaskActionService.undoLastCompletion(taskID: flexibleTask.id, in: context, now: mondayMorning.addingTimeInterval(2))
+        #expect(undone == true)
+        #expect(flexibleTask.activeClaimedByMemberID(at: mondayMorning) == alex.id)
+
+        // Release claim back to "Up for Grabs"
+        _ = try TaskActionService.releaseTaskClaim(taskID: flexibleTask.id, in: context, now: mondayMorning)
+        #expect(flexibleTask.activeClaimedByMemberID(at: mondayMorning) == nil)
+
+        // 4. Weekly Summary Ping scheduling vs Silent mode
+        let digestEnabled = OpenChoresDigestConfig(isEnabled: true, weekdays: [2, 5], hour: 19, minute: 0)
+        let digestSlots = NagSlotPlanner.computeSlots(
+            tasks: [flexibleTask, silentFlexibleTask],
+            household: household,
+            activeMemberID: alex.id,
+            vacationBreaks: [],
+            openChoresDigestConfig: digestEnabled,
+            now: mondayMorning,
+            calendar: calendar
+        )
+        #expect(!digestSlots.isEmpty)
+        for slot in digestSlots {
+            #expect(slot.isWeeklyDigestSummary == true)
+        }
+        // Only `flexibleTask` has `remindersEnabled == true`; `silentFlexibleTask` is completely silent
+        let copy = NagSlotPlanner.notificationCopy(for: digestSlots[0])
+        #expect(copy.title == "1 Chore Open This Week")
+        #expect(copy.body.contains("Wipe baseboards"))
+        #expect(!copy.body.contains("Organize pantry shelf"))
+
+        // Turning off the household digest produces 0 notifications for "When Able" tasks
+        let digestDisabled = OpenChoresDigestConfig(isEnabled: false, weekdays: [2, 5], hour: 19, minute: 0)
+        let silentSlots = NagSlotPlanner.computeSlots(
+            tasks: [flexibleTask, silentFlexibleTask],
+            household: household,
+            activeMemberID: alex.id,
+            vacationBreaks: [],
+            openChoresDigestConfig: digestDisabled,
+            now: mondayMorning,
+            calendar: calendar
+        )
+        #expect(silentSlots.isEmpty)
+    }
+
+    @Test("WidgetRoomOption covers all 8 RoomCategory cases and JSON import updates all fields on existing tasks")
+    @MainActor
+    func widgetRoomCoverageAndFullFieldMergeOnImport() throws {
+        // 1. All 8 RoomCategory values map 1-to-1 with WidgetRoomOption
+        let widgetRooms = Set(WidgetRoomOption.allCases.map(\.roomCategory))
+        #expect(widgetRooms == Set(RoomCategory.allCases))
+        #expect(WidgetRoomOption.general.roomCategory == .general)
+
+        // 2. JSON import onto an existing task ID updates schedule, energy, estimate, reminders, and counts
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+        let household = Household(name: "Sync Merge Home")
+        context.insert(household)
+
+        let task = ChoreTask(
+            householdID: household.id,
+            title: "Water plants",
+            room: .petsAndPlants,
+            scheduleMode: .rollingFromLastDone,
+            intervalUnit: .days,
+            intervalCount: 3,
+            energyLevel: .lowSpoons,
+            estimatedMinutes: 3,
+            sprintDurationMinutes: 2,
+            nagIntervalMinutes: 60,
+            intensityTier: .gentlePings
+        )
+        context.insert(task)
+        try context.save()
+
+        // Mutate fields and export JSON, then revert local copy and re-import over existing task ID
+        task.intervalUnit = .weeks
+        task.intervalCount = 2
+        task.energyLevel = .steady
+        task.estimatedMinutes = 12
+        task.sprintDurationMinutes = 10
+        task.nagIntervalMinutes = 120
+        task.intensityTier = .cutoffSystemAlarm
+        task.alarmCutoffMinutes = 21 * 60
+        task.totalCompletionsCount = 7
+        task.deferralCount = 2
+        try context.save()
+
+        let exportedData = try HouseholdCloudSyncService.shared.exportHouseholdJSON(in: context)
+
+        // Revert local fields before importing over the same context
+        task.intervalUnit = .days
+        task.intervalCount = 3
+        task.energyLevel = .lowSpoons
+        task.estimatedMinutes = 3
+        task.sprintDurationMinutes = 2
+        task.nagIntervalMinutes = 60
+        task.intensityTier = .gentlePings
+        task.alarmCutoffMinutes = 20 * 60
+        task.totalCompletionsCount = 1
+        task.deferralCount = 0
+        try context.save()
+
+        try HouseholdCloudSyncService.shared.importHouseholdJSON(exportedData, in: context)
+
+        #expect(task.intervalUnit == .weeks)
+        #expect(task.intervalCount == 2)
+        #expect(task.energyLevel == .steady)
+        #expect(task.estimatedMinutes == 12)
+        #expect(task.sprintDurationMinutes == 10)
+        #expect(task.nagIntervalMinutes == 120)
+        #expect(task.intensityTier == .cutoffSystemAlarm)
+        #expect(task.alarmCutoffMinutes == 21 * 60)
+        #expect(task.totalCompletionsCount == 7)
+        #expect(task.deferralCount == 2)
+    }
+
+    @Test("SharedAppGroup singleton container, widget intents, expired undo cleanup, and ReminderCoordinator serialization")
+    @MainActor
+    func widgetIntentSharedContainerAndCoordinatorSerialization() async throws {
+        // 1. SharedAppGroup.sharedModelContainer returns a single shared container instance
+        let containerA = SharedAppGroup.sharedModelContainer
+        let containerB = SharedAppGroup.sharedModelContainer
+        #expect(containerA === containerB)
+
+        // 2. CompleteTaskIntent & UndoCompleteTaskIntent persist through SharedAppGroup.sharedModelContainer
+        let sharedContext = containerA.mainContext
+        let testHousehold = Household(name: "Widget QA Home")
+        let testTask = ChoreTask(
+            householdID: testHousehold.id,
+            title: "Widget QA Wipe Counters",
+            room: .kitchen,
+            intervalUnit: .days,
+            intervalCount: 1,
+            lastCompletedAt: nil
+        )
+        sharedContext.insert(testHousehold)
+        sharedContext.insert(testTask)
+        try sharedContext.save()
+
+        let taskID = testTask.id
+        defer {
+            let records = (try? sharedContext.fetch(FetchDescriptor<CompletionRecord>())) ?? []
+            for record in records where record.taskID == taskID {
+                sharedContext.delete(record)
+            }
+            sharedContext.delete(testTask)
+            sharedContext.delete(testHousehold)
+            try? sharedContext.save()
+        }
+
+        _ = try await CompleteTaskIntent(taskIDString: taskID.uuidString, fromWidgetUndoable: true).perform()
+        #expect(testTask.lastCompletedAt != nil)
+        #expect(testTask.totalCompletionsCount == 1)
+        #expect(testTask.hasActiveUndoGraceWindow() == true)
+
+        _ = try await UndoCompleteTaskIntent(taskIDString: taskID.uuidString).perform()
+        #expect(testTask.lastCompletedAt == nil)
+        #expect(testTask.totalCompletionsCount == 0)
+        #expect(testTask.hasActiveUndoGraceWindow() == false)
+
+        // 3. reconcileExpiredClaims clears expired 8-second widget undo grace windows
+        let isolatedContainer = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let isolatedContext = isolatedContainer.mainContext
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+        let h2 = Household(name: "Cleanup Home", createdAt: now, updatedAt: now)
+        let t2 = ChoreTask(householdID: h2.id, title: "Take out recycling", room: .entryAndTrash, createdAt: now)
+        isolatedContext.insert(h2)
+        isolatedContext.insert(t2)
+        try isolatedContext.save()
+
+        _ = try TaskActionService.completeTask(
+            taskID: t2.id,
+            byMemberID: nil,
+            enableWidgetUndoWindow: true,
+            in: isolatedContext,
+            now: now
+        )
+        #expect(t2.pendingUndoCompletionID != nil)
+        #expect(t2.hasActiveUndoGraceWindow(at: now.addingTimeInterval(4)) == true)
+
+        let cleared = try TaskActionService.reconcileExpiredClaims(in: isolatedContext, now: now.addingTimeInterval(10))
+        #expect(cleared == 1)
+        #expect(t2.pendingUndoCompletionID == nil)
+        #expect(t2.pendingUndoExpiresAt == nil)
+
+        // 4. Concurrent ReminderCoordinator.shared.reconcileAll calls serialize cleanly without errors
+        async let r1: Void = ReminderCoordinator.shared.reconcileAll(in: isolatedContext, now: now.addingTimeInterval(11))
+        async let r2: Void = ReminderCoordinator.shared.reconcileAll(in: isolatedContext, now: now.addingTimeInterval(12))
+        async let r3: Void = ReminderCoordinator.shared.reconcileAll(in: isolatedContext, now: now.addingTimeInterval(13))
+        _ = await (r1, r2, r3)
     }
 }

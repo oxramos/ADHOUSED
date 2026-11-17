@@ -9,6 +9,8 @@ public struct TaskFreshnessSnapshot: Sendable, Equatable {
     public let dueDate: Date
     public let isActionableToday: Bool
     public let isDeferredPastToday: Bool
+    /// True when a `.flexibleWhenAble` chore is open in its current cycle ("Up for Grabs" / "Pick Up When Able") without urgent due-today pressure.
+    public let isOpenFlexiblePickup: Bool
     /// Human-friendly ADHD time-blindness caption, e.g. `"Done 6d ago · every 7d"` or `"Every Tue · Due Today"`
     public let cadenceSummary: String
     public let shortElapsedBadge: String
@@ -20,6 +22,7 @@ public struct TaskFreshnessSnapshot: Sendable, Equatable {
         dueDate: Date,
         isActionableToday: Bool,
         isDeferredPastToday: Bool,
+        isOpenFlexiblePickup: Bool = false,
         cadenceSummary: String,
         shortElapsedBadge: String
     ) {
@@ -29,6 +32,7 @@ public struct TaskFreshnessSnapshot: Sendable, Equatable {
         self.dueDate = dueDate
         self.isActionableToday = isActionableToday
         self.isDeferredPastToday = isDeferredPastToday
+        self.isOpenFlexiblePickup = isOpenFlexiblePickup
         self.cadenceSummary = cadenceSummary
         self.shortElapsedBadge = shortElapsedBadge
     }
@@ -93,6 +97,15 @@ public enum FreshnessCalculator {
             )
         case .fixedCalendar:
             baseSnapshot = fixedCalendarSnapshot(
+                for: task,
+                now: evaluationDate,
+                startOfToday: startOfToday,
+                endOfToday: endOfToday,
+                deferredPastToday: deferredPastToday,
+                calendar: calendar
+            )
+        case .flexibleWhenAble:
+            baseSnapshot = flexibleWhenAbleSnapshot(
                 for: task,
                 now: evaluationDate,
                 startOfToday: startOfToday,
@@ -294,7 +307,96 @@ public enum FreshnessCalculator {
         )
     }
 
+    private static func flexibleWhenAbleSnapshot(
+        for task: ChoreTask,
+        now: Date,
+        startOfToday: Date,
+        endOfToday: Date,
+        deferredPastToday: Bool,
+        calendar: Calendar
+    ) -> TaskFreshnessSnapshot {
+        let targetDays = max(1.0, task.intervalUnit.approximateDays(count: task.intervalCount))
+        let targetSeconds = targetDays * 86_400.0
+        let intervalText = formatIntervalPhrase(unit: task.intervalUnit, count: task.intervalCount)
+        let cycleEnd = task.defaultClaimExpirationDate(from: now, calendar: calendar)
+
+        if deferredPastToday {
+            return TaskFreshnessSnapshot(
+                batteryFill: 0.56,
+                rawFreshnessRatio: 0.35,
+                stage: .warming,
+                dueDate: task.deferredUntilDate ?? endOfToday,
+                isActionableToday: false,
+                isDeferredPastToday: true,
+                isOpenFlexiblePickup: false,
+                cadenceSummary: "Paused till tomorrow · When able (\(intervalText))",
+                shortElapsedBadge: "Tomorrow"
+            )
+        }
+
+        if let lastDone = task.lastCompletedAt {
+            let elapsedSeconds = max(0, now.timeIntervalSince(lastDone))
+            let completedToday = calendar.isDate(lastDone, inSameDayAs: now)
+            // If completed within the current cycle window (< 85% of target interval), treat as Done / Fresh
+            if completedToday || elapsedSeconds < targetSeconds * 0.85 {
+                let ratio = max(0.68, min(1.0, 1.0 - (elapsedSeconds / targetSeconds) * 0.32))
+                let elapsedPhrase = formatElapsedPhrase(lastDone: lastDone, now: now, calendar: calendar)
+                return TaskFreshnessSnapshot(
+                    batteryFill: completedToday ? 1.0 : ratio,
+                    rawFreshnessRatio: completedToday ? 1.0 : ratio,
+                    stage: .fresh,
+                    dueDate: lastDone.addingTimeInterval(targetSeconds),
+                    isActionableToday: false,
+                    isDeferredPastToday: false,
+                    isOpenFlexiblePickup: false,
+                    cadenceSummary: "\(elapsedPhrase) · When able (\(intervalText))",
+                    shortElapsedBadge: completedToday ? "Done" : shortElapsedText(lastDone: lastDone, now: now, calendar: calendar)
+                )
+            }
+        }
+
+        // Otherwise, the task is open for taking in this cycle — NEVER overdue (.needsAttentionNow) or urgent (.dueToday)!
+        let cyclePhrase: String
+        if targetDays <= 7 {
+            cyclePhrase = "Open this week · Pick up when able"
+        } else if targetDays <= 14 {
+            cyclePhrase = "Open this 2-week cycle · Pick up when able"
+        } else {
+            cyclePhrase = "Open this month · Pick up when able"
+        }
+
+        return TaskFreshnessSnapshot(
+            batteryFill: 0.52,
+            rawFreshnessRatio: 0.22,
+            stage: .warming,
+            dueDate: cycleEnd,
+            isActionableToday: false,
+            isDeferredPastToday: false,
+            isOpenFlexiblePickup: true,
+            cadenceSummary: cyclePhrase,
+            shortElapsedBadge: "When Able"
+        )
+    }
+
     // MARK: - Priority Sorting & Spotlight Selection
+
+    /// Returns all non-archived `.flexibleWhenAble` chores that are currently open for taking / pickup in this cycle.
+    public static func openFlexibleChores(
+        tasks: [ChoreTask],
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
+        tasks
+            .filter { !$0.isArchived && $0.scheduleMode == .flexibleWhenAble }
+            .map { ($0, snapshot(for: $0, now: now, calendar: calendar)) }
+            .filter { $0.1.isOpenFlexiblePickup || $0.0.hasActiveUndoGraceWindow(at: now) }
+            .sorted { lhs, rhs in
+                let lhsUndo = lhs.0.hasActiveUndoGraceWindow(at: now)
+                let rhsUndo = rhs.0.hasActiveUndoGraceWindow(at: now)
+                if lhsUndo != rhsUndo { return lhsUndo }
+                return lhs.0.estimatedMinutes < rhs.0.estimatedMinutes
+            }
+    }
 
     /// Sorts tasks from highest urgency / lowest freshness to freshest.
     public static func sortedByUrgency(
@@ -313,8 +415,8 @@ public enum FreshnessCalculator {
             if lhsUndo != rhsUndo { return lhsUndo }
 
             // Actionable for current member beats someone else's chore
-            let lhsMine = lhs.0.isActionable(forMemberID: memberID)
-            let rhsMine = rhs.0.isActionable(forMemberID: memberID)
+            let lhsMine = lhs.0.isActionable(forMemberID: memberID, at: now)
+            let rhsMine = rhs.0.isActionable(forMemberID: memberID, at: now)
             if lhs.1.isActionableToday != rhs.1.isActionableToday {
                 return lhs.1.isActionableToday
             }

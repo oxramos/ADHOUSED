@@ -36,6 +36,9 @@ struct SpotlightAndRoomsView: View {
     /// Tasks due today for me (or everyone if `showEveryoneChores` is enabled or only 1 member).
     private var dueTodayPrimary: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
         prioritizedAll.filter { pair in
+            if pair.task.hasActiveUndoGraceWindow() {
+                return true
+            }
             guard pair.snapshot.isActionableToday else { return false }
             if session.showEveryoneChores || members.count <= 1 {
                 return true
@@ -48,13 +51,28 @@ struct SpotlightAndRoomsView: View {
     private var dueForPartnerToday: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
         guard members.count > 1 && !session.showEveryoneChores else { return [] }
         return prioritizedAll.filter { pair in
-            pair.snapshot.isActionableToday && !pair.task.isActionable(forMemberID: activeMember?.id)
+            pair.snapshot.isActionableToday && !pair.task.isActionable(forMemberID: activeMember?.id) && !pair.task.hasActiveUndoGraceWindow()
         }
+    }
+
+    /// Low-friction "When Able" chores that are open this week/cycle ("Up for Grabs" or claimed).
+    private var openWhenAbleItems: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
+        prioritizedAll
+            .filter { $0.snapshot.isOpenFlexiblePickup && !$0.task.hasActiveUndoGraceWindow() }
+            .sorted { lhs, rhs in
+                let lhsClaimedByMe = lhs.task.isClaimed(by: activeMember?.id)
+                let rhsClaimedByMe = rhs.task.isClaimed(by: activeMember?.id)
+                if lhsClaimedByMe != rhsClaimedByMe { return lhsClaimedByMe }
+                let lhsUnclaimed = lhs.task.activeClaimedByMemberID() == nil
+                let rhsUnclaimed = rhs.task.activeClaimedByMemberID() == nil
+                if lhsUnclaimed != rhsUnclaimed { return lhsUnclaimed }
+                return lhs.task.estimatedMinutes < rhs.task.estimatedMinutes
+            }
     }
 
     /// Chores that are already clean / not due yet!
     private var notDueYetItems: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
-        prioritizedAll.filter { !$0.snapshot.isActionableToday }
+        prioritizedAll.filter { !$0.snapshot.isActionableToday && !$0.snapshot.isOpenFlexiblePickup && !$0.task.hasActiveUndoGraceWindow() }
     }
 
     private var cardStyle: ChoreCardDisplayStyle {
@@ -62,8 +80,12 @@ struct SpotlightAndRoomsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: isQuietMode ? 14 : 20) {
+        VStack(alignment: .leading, spacing: isQuietMode ? 14 : 18) {
             dueTodaySection
+
+            if !openWhenAbleItems.isEmpty {
+                whenAblePickupSection
+            }
 
             if !dueForPartnerToday.isEmpty {
                 partnerDueSection
@@ -117,7 +139,7 @@ struct SpotlightAndRoomsView: View {
             if visibleDeck.isEmpty {
                 calmCaughtUpCard
             } else {
-                VStack(spacing: isQuietMode ? 9 : 12) {
+                VStack(spacing: isQuietMode ? 9 : 11) {
                     ForEach(visibleDeck, id: \.task.id) { pair in
                         ChoreTaskCardView(
                             session: session,
@@ -140,15 +162,16 @@ struct SpotlightAndRoomsView: View {
                         HStack {
                             Image(systemName: session.showAllDueTasksInSpotlight ? "chevron.up.circle.fill" : "plus.circle.fill")
                                 .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(theme.accentPrimary)
                             Text(
                                 session.showAllDueTasksInSpotlight
-                                    ? "Show top \(cap) only"
+                                    ? "Show top \(cap) focus chores only"
                                     : "Show \(hiddenCount) more due today"
                             )
                             .themeFont(.captionStrong, in: theme)
                             Spacer()
                         }
-                        .foregroundStyle(theme.secondaryInk)
+                        .foregroundStyle(theme.primaryInk)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 11)
                         .adhousedCard(compact: true)
@@ -162,38 +185,110 @@ struct SpotlightAndRoomsView: View {
     private var calmCaughtUpCard: some View {
         let activeBreak = ADHOUSEDPreferences.shared.activeVacationBreak()
         let tint = activeBreak != nil ? theme.warmingColor : theme.freshColor
+        let isFiltered = session.selectedRoom != nil || session.lowSpoonsFilterEnabled
 
-        return HStack(spacing: 14) {
-            ChoreIconBadgeView(
-                iconSymbol: activeBreak?.iconSymbol ?? "omarchy:spark",
-                tint: tint,
-                size: 44
-            )
-            VStack(alignment: .leading, spacing: 3) {
-                SalientText(
-                    activeBreak != nil
-                        ? "Paused for \(activeBreak!.title)"
-                        : (session.selectedRoom != nil
-                            ? "Nothing due in \(session.selectedRoom!.title) right now!"
-                            : (session.lowSpoonsFilterEnabled
-                                ? "No quick 5-minute chores due right now!"
-                                : "You're all caught up for today!")),
-                    style: .subheadlineStrong,
-                    color: theme.primaryInk
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 13) {
+                ChoreIconBadgeView(
+                    iconSymbol: activeBreak?.iconSymbol ?? "omarchy:spark",
+                    tint: tint,
+                    size: 42
                 )
-                Text(
-                    activeBreak != nil
-                        ? "Chores and alerts resume \(activeBreak!.endDate.formatted(date: .abbreviated, time: .shortened))."
-                        : "Everything on your list is taken care of."
-                )
-                .themeFont(.caption, in: theme)
-                .foregroundStyle(theme.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 3) {
+                    SalientText(
+                        activeBreak != nil
+                            ? "Paused for \(activeBreak!.title)"
+                            : (session.selectedRoom != nil
+                                ? "Nothing due in \(session.selectedRoom!.title) right now!"
+                                : (session.lowSpoonsFilterEnabled
+                                    ? "No quick ≤5m chores due right now!"
+                                    : "You're all caught up for today!")),
+                        style: .subheadlineStrong,
+                        color: theme.primaryInk
+                    )
+                    Text(
+                        activeBreak != nil
+                            ? "Chores and alerts resume \(activeBreak!.endDate.formatted(date: .abbreviated, time: .shortened))."
+                            : (isFiltered
+                                ? "All chores matching this filter are already taken care of."
+                                : "Everything on your list for today is complete.")
+                    )
+                    .themeFont(.caption, in: theme)
+                    .foregroundStyle(theme.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+
+            if isFiltered {
+                Button {
+                    HapticsEngine.shared.playMechanicalTap()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                        session.selectedRoom = nil
+                        session.lowSpoonsFilterEnabled = false
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("Show All Rooms & Chores")
+                            .themeFont(.pillLabel, in: theme)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                }
+                .buttonStyle(TactileActionButtonStyle(fill: theme.cardElevatedSurface, foreground: theme.primaryInk))
+            }
         }
         .padding(15)
-        .adhousedCard(highlightTint: tint)
+        .adhousedCard(highlightTint: tint, leadingStripe: tint)
+    }
+
+    // MARK: - 1B. Pick Up When Able · Up for Grabs Section
+
+    private var whenAblePickupSection: some View {
+        let count = openWhenAbleItems.count
+        let badgeLabel = theme.isTerminalHUD ? "\(count) OPEN" : "\(count) open"
+
+        return VStack(alignment: .leading, spacing: 10) {
+            DimensionalSectionHeader(title: "Pick Up When Able", accentTint: theme.accentSecondary) {
+                Text(badgeLabel)
+                    .themeFont(.microTag, in: theme)
+                    .foregroundStyle(theme.accentSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 99, style: .continuous)
+                            .fill(theme.accentSecondary.opacity(theme.isDark ? 0.17 : 0.12))
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 5 : 99, style: .continuous)
+                            .strokeBorder(theme.accentSecondary.opacity(0.32), lineWidth: 0.9)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            if !isQuietMode {
+                Text("Open this cycle with zero deadline pressure — tap 'I'll Take It' to claim one for the week or 'Done' when finished.")
+                    .themeFont(.caption, in: theme)
+                    .foregroundStyle(theme.secondaryInk)
+                    .padding(.horizontal, 2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(spacing: isQuietMode ? 9 : 11) {
+                ForEach(openWhenAbleItems, id: \.task.id) { pair in
+                    ChoreTaskCardView(
+                        session: session,
+                        task: pair.task,
+                        snapshot: pair.snapshot,
+                        members: members,
+                        activeMember: activeMember,
+                        displayStyle: cardStyle
+                    )
+                }
+            }
+        }
     }
 
     // MARK: - 2. Partner's Turn Section
@@ -249,10 +344,15 @@ struct SpotlightAndRoomsView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             if autoExpand {
-                Text("Not Due Yet in \(session.selectedRoom!.title)")
-                    .themeFont(.subheadlineStrong, in: theme)
-                    .foregroundStyle(theme.secondaryInk)
-                    .padding(.top, 2)
+                DimensionalSectionHeader(
+                    title: "Not Due Yet in \(session.selectedRoom!.title)",
+                    accentTint: theme.freshColor
+                ) {
+                    Text("\(notDueYetItems.count) clean")
+                        .themeFont(.microTag, in: theme)
+                        .foregroundStyle(theme.freshColor)
+                }
+                .padding(.top, 2)
             } else {
                 Button {
                     HapticsEngine.shared.playMechanicalTap()
@@ -261,10 +361,10 @@ struct SpotlightAndRoomsView: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 12, weight: .bold))
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12.5, weight: .bold))
                             .foregroundStyle(theme.freshColor)
-                        Text("Not Due Yet · Coming Up Later (\(notDueYetItems.count))")
+                        Text("Not Due Yet · Already Clean (\(notDueYetItems.count))")
                             .themeFont(.subheadlineStrong, in: theme)
                             .foregroundStyle(theme.secondaryInk)
                             .fixedSize(horizontal: false, vertical: true)
@@ -281,7 +381,7 @@ struct SpotlightAndRoomsView: View {
             }
 
             if isExpanded {
-                VStack(spacing: isQuietMode ? 9 : 11) {
+                VStack(spacing: isQuietMode ? 9 : 10) {
                     ForEach(notDueYetItems, id: \.task.id) { pair in
                         ChoreTaskCardView(
                             session: session,

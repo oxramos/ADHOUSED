@@ -26,7 +26,7 @@ public enum TaskActionService {
         let descriptor = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == taskID })
         guard let task = try context.fetch(descriptor).first else { return nil }
 
-        let effectiveActorID = memberID ?? ADHOUSEDPreferences.shared.activeMemberID ?? task.responsibleMemberID
+        let effectiveActorID = memberID ?? ADHOUSEDPreferences.shared.activeMemberID ?? task.responsibleMemberID(at: now)
 
         let record = CompletionRecord(
             taskID: task.id,
@@ -37,6 +37,8 @@ public enum TaskActionService {
             previousLastCompletedByMemberID: task.lastCompletedByMemberID,
             previousTurnIndex: task.currentTurnIndex,
             previousDeferredUntilDate: task.deferredUntilDate,
+            previousClaimedByMemberID: task.claimedByMemberID,
+            previousClaimedExpiresAt: task.claimedExpiresAt,
             sprintSecondsElapsed: sprintSecondsElapsed
         )
         context.insert(record)
@@ -45,6 +47,8 @@ public enum TaskActionService {
         task.lastCompletedByMemberID = effectiveActorID
         task.deferredUntilDate = nil
         task.pausedUntil = nil
+        task.claimedByMemberID = nil
+        task.claimedExpiresAt = nil
         task.totalCompletionsCount += 1
         task.updatedAt = now
 
@@ -99,6 +103,8 @@ public enum TaskActionService {
         task.lastCompletedByMemberID = record.previousLastCompletedByMemberID
         task.currentTurnIndex = record.previousTurnIndex
         task.deferredUntilDate = record.previousDeferredUntilDate
+        task.claimedByMemberID = record.previousClaimedByMemberID
+        task.claimedExpiresAt = record.previousClaimedExpiresAt
         task.totalCompletionsCount = max(0, task.totalCompletionsCount - 1)
         task.pendingUndoCompletionID = nil
         task.pendingUndoExpiresAt = nil
@@ -108,6 +114,128 @@ public enum TaskActionService {
         try context.save()
         awaitableReconcileAndReloadWidgets(in: context, now: now)
         return true
+    }
+
+    // MARK: - Low-Friction "For Taking" / "I'll Take It" Claiming
+
+    /// Marks an open chore "for taking" by a household member until the end of the current week/cycle (silent — no partner push notification).
+    @discardableResult
+    public static func claimTaskForTaking(
+        taskID: UUID,
+        byMemberID memberID: UUID?,
+        in context: ModelContext,
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) throws -> Bool {
+        let desc = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == taskID })
+        guard let task = try context.fetch(desc).first else { return false }
+
+        let resolvedMemberID: UUID?
+        if let memberID {
+            resolvedMemberID = memberID
+        } else if let active = ADHOUSEDPreferences.shared.activeMemberID {
+            resolvedMemberID = active
+        } else {
+            var memberDesc = FetchDescriptor<HouseholdMember>(sortBy: [SortDescriptor(\.sortOrder)])
+            memberDesc.fetchLimit = 1
+            resolvedMemberID = try context.fetch(memberDesc).first?.id
+        }
+
+        guard let actorID = resolvedMemberID else { return false }
+
+        task.claimedByMemberID = actorID
+        task.claimedExpiresAt = task.defaultClaimExpirationDate(from: now, calendar: calendar)
+        task.updatedAt = now
+
+        try context.save()
+        awaitableReconcileAndReloadWidgets(in: context, now: now)
+        return true
+    }
+
+    /// Releases a claimed chore back into the open "Up for Grabs" pool.
+    @discardableResult
+    public static func releaseTaskClaim(
+        taskID: UUID,
+        in context: ModelContext,
+        now: Date = .now
+    ) throws -> Bool {
+        let desc = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == taskID })
+        guard let task = try context.fetch(desc).first else { return false }
+
+        task.claimedByMemberID = nil
+        task.claimedExpiresAt = nil
+        task.updatedAt = now
+
+        try context.save()
+        awaitableReconcileAndReloadWidgets(in: context, now: now)
+        return true
+    }
+
+    /// Toggles "I'll Take It" claim for the specified member (or releases if already claimed by that member).
+    @discardableResult
+    public static func toggleTaskClaim(
+        taskID: UUID,
+        byMemberID memberID: UUID?,
+        in context: ModelContext,
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) throws -> Bool {
+        let desc = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == taskID })
+        guard let task = try context.fetch(desc).first else { return false }
+
+        let resolvedMemberID: UUID?
+        if let memberID {
+            resolvedMemberID = memberID
+        } else if let active = ADHOUSEDPreferences.shared.activeMemberID {
+            resolvedMemberID = active
+        } else {
+            var memberDesc = FetchDescriptor<HouseholdMember>(sortBy: [SortDescriptor(\.sortOrder)])
+            memberDesc.fetchLimit = 1
+            resolvedMemberID = try context.fetch(memberDesc).first?.id
+        }
+
+        if let currentClaim = task.activeClaimedByMemberID(at: now),
+           currentClaim == resolvedMemberID {
+            return try releaseTaskClaim(taskID: taskID, in: context, now: now)
+        } else {
+            return try claimTaskForTaking(taskID: taskID, byMemberID: resolvedMemberID, in: context, now: now, calendar: calendar)
+        }
+    }
+
+    /// Automatically clears any claims whose week/cycle expiration has passed so they return to the open pool,
+    /// and clears expired 8-second inline widget undo grace windows.
+    @discardableResult
+    public static func reconcileExpiredClaims(
+        in context: ModelContext,
+        now: Date = .now
+    ) throws -> Int {
+        let tasks = try context.fetch(FetchDescriptor<ChoreTask>())
+        var clearedCount = 0
+        for task in tasks {
+            var modifiedTask = false
+            if task.claimedByMemberID != nil,
+               let expiresAt = task.claimedExpiresAt,
+               expiresAt <= now {
+                task.claimedByMemberID = nil
+                task.claimedExpiresAt = nil
+                task.updatedAt = now
+                modifiedTask = true
+            }
+            if task.pendingUndoCompletionID != nil,
+               let undoExp = task.pendingUndoExpiresAt,
+               undoExp <= now {
+                task.pendingUndoCompletionID = nil
+                task.pendingUndoExpiresAt = nil
+                modifiedTask = true
+            }
+            if modifiedTask {
+                clearedCount += 1
+            }
+        }
+        if clearedCount > 0 {
+            try context.save()
+        }
+        return clearedCount
     }
 
     public static func pauseReminders(
@@ -505,10 +633,12 @@ public enum TaskActionService {
             WidgetCenter.shared.reloadAllTimelines()
         }
         #endif
-        guard isBundledAppOrExtension else { return }
+        guard SharedAppGroup.isMainAppProcess else { return }
         HouseholdCloudSyncService.shared.pushChangesIfConnected(in: context)
+        let container = SharedAppGroup.sharedModelContainer
         Task { @MainActor in
             await ReminderCoordinator.shared.reconcileAll(in: context, now: now)
+            withExtendedLifetime(container) {}
         }
     }
 }

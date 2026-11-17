@@ -44,6 +44,8 @@ public struct HouseholdBackupPayload: Codable, Sendable {
         public let assignmentModeRaw: String
         public let assignedMemberIDsCSV: String
         public let currentTurnIndex: Int
+        public let claimedByMemberID: UUID?
+        public let claimedExpiresAt: Date?
         public let totalCompletionsCount: Int
         public let deferralCount: Int
     }
@@ -57,6 +59,7 @@ public struct HouseholdBackupPayload: Codable, Sendable {
     public let tasks: [TaskDTO]
     public let vacationBreaks: [VacationBreakWindow]?
     public let customCatalogTemplates: [StarterChoreTemplate]?
+    public let openChoresDigestConfig: OpenChoresDigestConfig?
 }
 
 @MainActor
@@ -447,6 +450,9 @@ public final class HouseholdCloudSyncService {
         if let catalogData = try? JSONEncoder().encode(prefs.customCatalogTemplates) {
             record["customCatalogJSON"] = catalogData as CKRecordValue
         }
+        if let digestData = try? JSONEncoder().encode(prefs.openChoresDigestConfig) {
+            record["openChoresDigestConfigJSON"] = digestData as CKRecordValue
+        }
     }
 
     private func applyHouseholdRecord(_ record: CKRecord, to household: Household) {
@@ -465,6 +471,10 @@ public final class HouseholdCloudSyncService {
            let templates = try? JSONDecoder().decode([StarterChoreTemplate].self, from: catalogData),
            !templates.isEmpty {
             prefs.customCatalogTemplates = templates
+        }
+        if let digestData = record["openChoresDigestConfigJSON"] as? Data,
+           let digest = try? JSONDecoder().decode(OpenChoresDigestConfig.self, from: digestData) {
+            prefs.openChoresDigestConfig = digest
         }
         prefs.hasCompletedOnboarding = true
     }
@@ -499,6 +509,8 @@ public final class HouseholdCloudSyncService {
         record["assignmentModeRaw"] = task.assignmentModeRaw as CKRecordValue
         record["assignedMemberIDsCSV"] = task.assignedMemberIDsCSV as CKRecordValue
         record["currentTurnIndex"] = task.currentTurnIndex as CKRecordValue
+        record["claimedByMemberID"] = task.claimedByMemberID?.uuidString as CKRecordValue?
+        record["claimedExpiresAt"] = task.claimedExpiresAt as CKRecordValue?
         record["totalCompletionsCount"] = task.totalCompletionsCount as CKRecordValue
         record["deferralCount"] = task.deferralCount as CKRecordValue
         record["updatedAt"] = task.updatedAt as CKRecordValue
@@ -529,6 +541,12 @@ public final class HouseholdCloudSyncService {
         if let assign = record["assignmentModeRaw"] as? String { task.assignmentModeRaw = assign }
         if let assignedCSV = record["assignedMemberIDsCSV"] as? String { task.assignedMemberIDsCSV = assignedCSV }
         if let turn = record["currentTurnIndex"] as? Int { task.currentTurnIndex = turn }
+        if let claimedStr = record["claimedByMemberID"] as? String {
+            task.claimedByMemberID = UUID(uuidString: claimedStr)
+        } else {
+            task.claimedByMemberID = nil
+        }
+        task.claimedExpiresAt = record["claimedExpiresAt"] as? Date
         if let comps = record["totalCompletionsCount"] as? Int { task.totalCompletionsCount = comps }
         if let defs = record["deferralCount"] as? Int { task.deferralCount = defs }
         task.lastCompletedAt = record["lastCompletedAt"] as? Date
@@ -603,12 +621,15 @@ public final class HouseholdCloudSyncService {
                     assignmentModeRaw: $0.assignmentModeRaw,
                     assignedMemberIDsCSV: $0.assignedMemberIDsCSV,
                     currentTurnIndex: $0.currentTurnIndex,
+                    claimedByMemberID: $0.claimedByMemberID,
+                    claimedExpiresAt: $0.claimedExpiresAt,
                     totalCompletionsCount: $0.totalCompletionsCount,
                     deferralCount: $0.deferralCount
                 )
             },
             vacationBreaks: prefs.vacationBreaks,
-            customCatalogTemplates: prefs.customCatalogTemplates
+            customCatalogTemplates: prefs.customCatalogTemplates,
+            openChoresDigestConfig: prefs.openChoresDigestConfig
         )
 
         let encoder = JSONEncoder()
@@ -671,11 +692,30 @@ public final class HouseholdCloudSyncService {
                 existing.iconSymbol = dto.iconSymbol
                 existing.roomRaw = dto.roomRaw
                 existing.isArchived = dto.isArchived
+                existing.scheduleModeRaw = dto.scheduleModeRaw
+                existing.intervalUnitRaw = dto.intervalUnitRaw
+                existing.intervalCount = dto.intervalCount
+                existing.fixedRuleKindRaw = dto.fixedRuleKindRaw
+                existing.fixedWeekdaysCSV = dto.fixedWeekdaysCSV
+                existing.fixedDayOfMonth = dto.fixedDayOfMonth
                 existing.lastCompletedAt = dto.lastCompletedAt
                 existing.lastCompletedByMemberID = dto.lastCompletedByMemberID
+                existing.energyLevelRaw = dto.energyLevelRaw
+                existing.estimatedMinutes = dto.estimatedMinutes
+                existing.sprintDurationMinutes = dto.sprintDurationMinutes
+                existing.remindersEnabled = dto.remindersEnabled
+                existing.nagIntervalMinutes = dto.nagIntervalMinutes
+                existing.intensityTierRaw = dto.intensityTierRaw
+                existing.alarmCutoffMinutes = dto.alarmCutoffMinutes
+                existing.assignmentModeRaw = dto.assignmentModeRaw
+                existing.assignedMemberIDsCSV = dto.assignedMemberIDsCSV
                 existing.currentTurnIndex = dto.currentTurnIndex
+                existing.claimedByMemberID = dto.claimedByMemberID
+                existing.claimedExpiresAt = dto.claimedExpiresAt
                 existing.pausedUntil = dto.pausedUntil
                 existing.deferredUntilDate = dto.deferredUntilDate
+                existing.totalCompletionsCount = max(existing.totalCompletionsCount, dto.totalCompletionsCount)
+                existing.deferralCount = max(existing.deferralCount, dto.deferralCount)
                 existing.updatedAt = dto.updatedAt ?? .now
             } else {
                 let t = ChoreTask(
@@ -698,7 +738,9 @@ public final class HouseholdCloudSyncService {
                     intensityTier: ReminderIntensityTier(rawValue: dto.intensityTierRaw) ?? .gentlePings,
                     alarmCutoffMinutes: dto.alarmCutoffMinutes,
                     assignmentMode: AssignmentMode(rawValue: dto.assignmentModeRaw) ?? .anyone,
-                    currentTurnIndex: dto.currentTurnIndex
+                    currentTurnIndex: dto.currentTurnIndex,
+                    claimedByMemberID: dto.claimedByMemberID,
+                    claimedExpiresAt: dto.claimedExpiresAt
                 )
                 t.isArchived = dto.isArchived
                 t.fixedWeekdaysCSV = dto.fixedWeekdaysCSV
@@ -718,6 +760,9 @@ public final class HouseholdCloudSyncService {
         }
         if let customCatalog = payload.customCatalogTemplates, !customCatalog.isEmpty {
             prefs.customCatalogTemplates = customCatalog
+        }
+        if let digest = payload.openChoresDigestConfig {
+            prefs.openChoresDigestConfig = digest
         }
         prefs.hasCompletedOnboarding = true
 

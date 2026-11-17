@@ -41,7 +41,7 @@ struct VacationBreakSheet: View {
                 theme.canvasBackground.ignoresSafeArea()
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 16) {
                         if !prefs.activeOrUpcomingVacationBreaks().isEmpty {
                             activeAndScheduledBreaksCard
                         }
@@ -49,9 +49,12 @@ struct VacationBreakSheet: View {
                         quickPresetsCard
                         dateTimeRangeCard
                         labelAndFreezeOptionsCard
-                        saveActionCard
                     }
                     .padding(18)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    saveActionBar
                 }
             }
             .navigationTitle(editingBreakID == nil ? "Vacation & Break Mode" : "Edit Break Dates")
@@ -91,7 +94,7 @@ struct VacationBreakSheet: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(theme.hudTag("ACTIVE & SCHEDULED BREAKS"))
-                    .font(.caption.weight(.heavy))
+                    .themeFont(.microTag, in: theme)
                     .foregroundStyle(theme.warmingColor)
                 Spacer()
                 if editingBreakID != nil {
@@ -100,7 +103,7 @@ struct VacationBreakSheet: View {
                         editingBreakID = nil
                         applyPreset(.countrysideWeekend)
                     }
-                    .font(.caption.weight(.bold))
+                    .themeFont(.captionStrong, in: theme)
                     .foregroundStyle(theme.accentPrimary)
                 }
             }
@@ -123,11 +126,11 @@ struct VacationBreakSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(brk.title)
-                                    .font(.subheadline.weight(.heavy))
+                                    .themeFont(.subheadlineStrong, in: theme)
                                     .foregroundStyle(theme.primaryInk)
                                 Text(activeNow ? "ACTIVE NOW" : "SCHEDULED")
-                                    .font(.system(size: 9, weight: .black, design: theme.fontDesign))
-                                    .foregroundStyle(activeNow ? Color(hex: "#111216") : theme.onAccentPrimary)
+                                    .themeFont(.microTag, in: theme)
+                                    .foregroundStyle(activeNow ? theme.onWarming : theme.onAccentPrimary)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(
@@ -135,7 +138,7 @@ struct VacationBreakSheet: View {
                                     )
                             }
                             Text(brk.formattedRangeSummary())
-                                .font(.caption.weight(.semibold))
+                                .themeFont(.captionStrong, in: theme)
                                 .foregroundStyle(theme.secondaryInk)
                         }
 
@@ -147,7 +150,7 @@ struct VacationBreakSheet: View {
                             brk.freezeChoreDecay ? "Chores & alerts frozen" : "Alerts silenced",
                             systemImage: brk.freezeChoreDecay ? "snowflake" : "bell.slash.fill"
                         )
-                        .font(.caption2.weight(.semibold))
+                        .themeFont(.caption, in: theme)
                         .foregroundStyle(theme.secondaryInk)
 
                         Spacer()
@@ -158,7 +161,7 @@ struct VacationBreakSheet: View {
                                 loadExistingBreak(brk)
                             } label: {
                                 Text("Edit Dates")
-                                    .font(.caption.weight(.bold))
+                                    .themeFont(.pillLabel, in: theme)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
                             }
@@ -174,14 +177,14 @@ struct VacationBreakSheet: View {
                             }
                         } label: {
                             Text(activeNow ? "I'm Back (End)" : "Cancel")
-                                .font(.caption.weight(.heavy))
+                                .themeFont(.pillLabel, in: theme)
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
                         }
                         .buttonStyle(
                             TactileActionButtonStyle(
                                 fill: activeNow ? theme.freshColor : theme.urgentColor,
-                                foreground: .white
+                                foreground: activeNow ? theme.onFresh : theme.onUrgent
                             )
                         )
                     }
@@ -194,7 +197,7 @@ struct VacationBreakSheet: View {
             }
         }
         .padding(15)
-        .adhousedCard(highlightTint: theme.warmingColor)
+        .adhousedCard(highlightTint: theme.warmingColor, leadingStripe: theme.warmingColor)
     }
 
     // MARK: - 2. Quick Presets Strip
@@ -202,11 +205,11 @@ struct VacationBreakSheet: View {
     private var quickPresetsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(theme.hudTag("QUICK VACATION & BREAK PRESETS"))
-                .font(.caption.weight(.heavy))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             Text("Tap a preset to pre-fill dates, or dial in any exact From & Until date and time below.")
-                .font(.caption2)
+                .themeFont(.caption, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
@@ -218,7 +221,7 @@ struct VacationBreakSheet: View {
                     } label: {
                         HStack(spacing: 6) {
                             Text(preset.shortChipLabel)
-                                .font(.caption.weight(.heavy))
+                                .themeFont(.pillLabel, in: theme)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                             Spacer(minLength: 0)
@@ -245,11 +248,11 @@ struct VacationBreakSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(theme.hudTag("DESIGNATE DATE & TIME WINDOW"))
-                    .font(.caption.weight(.heavy))
+                    .themeFont(.microTag, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                 Spacer()
                 Text(durationSummaryLabel)
-                    .font(.caption2.weight(.heavy))
+                    .themeFont(.captionStrong, in: theme)
                     .foregroundStyle(theme.warmingColor)
             }
 
@@ -257,7 +260,7 @@ struct VacationBreakSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("From (Start)", systemImage: "calendar.badge.plus")
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.subheadlineStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                     Spacer()
                     DatePicker(
@@ -300,7 +303,7 @@ struct VacationBreakSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("Until (Resume)", systemImage: "calendar.badge.checkmark")
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.subheadlineStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                     Spacer()
                     DatePicker(
@@ -352,10 +355,13 @@ struct VacationBreakSheet: View {
             }
         } label: {
             Text(title)
-                .font(.caption2.weight(.heavy))
+                .themeFont(.captionStrong, in: theme)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(theme.cardSurface))
+                .background(
+                    RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                        .fill(theme.cardSurface)
+                )
                 .foregroundStyle(theme.accentPrimary)
         }
         .buttonStyle(.plain)
@@ -366,13 +372,12 @@ struct VacationBreakSheet: View {
     private var labelAndFreezeOptionsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(theme.hudTag("BREAK LABEL & CHORE FREEZE"))
-                .font(.caption.weight(.heavy))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             TextField("e.g., Countryside Weekend, Vacation…", text: $breakTitle)
-                .font(.subheadline.weight(.bold))
-                .padding(11)
-                .background(RoundedRectangle(cornerRadius: 10).fill(theme.canvasSecondary))
+                .themeFont(.subheadlineStrong, in: theme)
+                .adhousedInputField()
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -386,11 +391,12 @@ struct VacationBreakSheet: View {
                                 Image(systemName: item.symbol)
                                 Text(item.label)
                             }
-                            .font(.caption2.weight(.bold))
+                            .themeFont(.pillLabel, in: theme)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .background(
-                                Capsule().fill(selected ? theme.accentPrimary : theme.canvasSecondary)
+                                RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                    .fill(selected ? theme.accentPrimary : theme.canvasSecondary)
                             )
                             .foregroundStyle(selected ? theme.onAccentPrimary : theme.primaryInk)
                         }
@@ -402,10 +408,10 @@ struct VacationBreakSheet: View {
             Toggle(isOn: $freezeChoreDecay) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Pause Chore Freshness Decay While Away")
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.subheadlineStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                     Text("Freezes chore batteries during your trip and shifts rolling intervals forward so you don't return to a wall of overdue chores.")
-                        .font(.caption2)
+                        .themeFont(.caption, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                 }
             }
@@ -415,10 +421,10 @@ struct VacationBreakSheet: View {
         .adhousedCard()
     }
 
-    // MARK: - 5. Primary Action Button
+    // MARK: - 5. Docked Primary Action Bar
 
-    private var saveActionCard: some View {
-        VStack(spacing: 10) {
+    private var saveActionBar: some View {
+        VStack(spacing: 6) {
             Button {
                 commitBreakWindow()
             } label: {
@@ -430,22 +436,35 @@ struct VacationBreakSheet: View {
                             ? "Save Updated Break Window"
                             : (isStartingImmediately ? "Activate Break & Silence Alerts Now" : "Schedule Break for Selected Dates")
                     )
-                    .font(.subheadline.weight(.heavy))
+                    .themeFont(.subheadlineStrong, in: theme)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
+                .padding(.vertical, 13)
             }
             .buttonStyle(
                 TactileActionButtonStyle(
                     fill: theme.warmingColor,
-                    foreground: Color(hex: "#111216")
+                    foreground: theme.onWarming
                 )
             )
 
-            Text("All persistent notifications, Lock Screen Live Activities, and Cutoff Alarms inside your From → Until window are automatically suppressed and resume when you're back.")
-                .font(.caption2)
+            Text("All persistent reminders, Live Activities, and Cutoff Alarms are silenced during your break.")
+                .themeFont(.caption, in: theme)
                 .foregroundStyle(theme.secondaryInk)
                 .multilineTextAlignment(.center)
+                .lineLimit(2)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 9)
+        .padding(.bottom, 8)
+        .background {
+            ZStack(alignment: .top) {
+                theme.canvasBackground.opacity(0.95)
+                Rectangle()
+                    .fill(theme.borderInk.opacity(0.65))
+                    .frame(height: 0.8)
+            }
+            .ignoresSafeArea(edges: .bottom)
         }
     }
 

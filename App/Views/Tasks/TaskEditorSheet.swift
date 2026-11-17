@@ -26,9 +26,11 @@ struct TaskEditorSheet: View {
     @State private var nagIntervalMinutes: Int = 60
     @State private var intensityTier: ReminderIntensityTier = .stickyLiveActivity
     @State private var alarmCutoffHour: Int = 20
+    @State private var showReminderStyleDetails: Bool = false
 
     @State private var assignmentMode: AssignmentMode = .anyone
     @State private var selectedOwnerID: UUID? = nil
+    @State private var claimedByMemberID: UUID? = nil
 
     @State private var alsoSaveToCatalog: Bool = false
 
@@ -38,18 +40,22 @@ struct TaskEditorSheet: View {
     private let nagOptions = [15, 30, 45, 60, 120, 180]
     private let minuteOptions = [2, 5, 10, 15, 30]
 
+    private var canSave: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
                 theme.canvasBackground.ignoresSafeArea()
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 16) {
                         titleAndIconCard
                         recurrenceCard
                         effortAndTimeCard
                         persistentReminderCard
-                        if members.count > 1 {
+                        if members.count > 1 || scheduleMode == .flexibleWhenAble {
                             householdAssignmentCard
                         }
                         if existingTask == nil {
@@ -62,8 +68,12 @@ struct TaskEditorSheet: View {
                     }
                     .padding(18)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomSaveBar
+                }
             }
-            .navigationTitle(existingTask == nil ? "New Chore or Activity" : "Edit Chore")
+            .navigationTitle(existingTask == nil ? "New Chore" : "Edit Chore")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -72,32 +82,64 @@ struct TaskEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { saveTask() }
                         .fontWeight(.heavy)
-                        .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(!canSave)
                 }
             }
             .onAppear(perform: populateIfEditing)
         }
     }
 
+    private var bottomSaveBar: some View {
+        HStack {
+            Button {
+                saveTask()
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "checkmark.circle.fill")
+                    Text(existingTask == nil ? "Add Chore to \(room.shortTitle)" : "Save Changes")
+                }
+                .themeFont(.subheadlineStrong, in: theme)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+            }
+            .buttonStyle(
+                TactileActionButtonStyle(
+                    fill: canSave ? theme.accentPrimary : theme.canvasSecondary,
+                    foreground: canSave ? theme.onAccentPrimary : theme.secondaryInk
+                )
+            )
+            .disabled(!canSave)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 9)
+        .padding(.bottom, 8)
+        .background {
+            ZStack(alignment: .top) {
+                theme.canvasBackground.opacity(0.95)
+                Rectangle()
+                    .fill(theme.borderInk.opacity(0.65))
+                    .frame(height: 0.8)
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
     private var titleAndIconCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("NAME, ROOM & ICON")
-                .font(.caption.weight(.heavy))
+        VStack(alignment: .leading, spacing: 13) {
+            Text(theme.hudTag("NAME, ROOM & ICON"))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             TextField("e.g., Wash bedsheets, Water plants, Clean desk…", text: $title)
-                .font(.headline.weight(.bold))
-                .foregroundStyle(theme.primaryInk)
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 8 : 12, style: .continuous)
-                        .fill(theme.canvasSecondary)
-                )
+                .themeFont(.cardTitle, in: theme)
+                .adhousedInputField()
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 7) {
                     ForEach(RoomCategory.allCases) { category in
                         let selected = room == category
+                        let roomColor = theme.roomAccent(for: category)
+                        let onRoomColor = theme.onRoomAccent(for: category)
                         Button {
                             HapticsEngine.shared.playMechanicalTap()
                             room = category
@@ -106,13 +148,14 @@ struct TaskEditorSheet: View {
                                 Image(systemName: category.symbolName)
                                 Text(category.shortTitle)
                             }
-                            .font(.caption.weight(.bold))
+                            .themeFont(.pillLabel, in: theme)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 8)
                             .background(
-                                Capsule().fill(selected ? theme.roomAccent(for: category) : theme.canvasSecondary)
+                                RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                    .fill(selected ? roomColor : theme.canvasSecondary)
                             )
-                            .foregroundStyle(selected ? .white : theme.primaryInk)
+                            .foregroundStyle(selected ? onRoomColor : theme.primaryInk)
                         }
                         .buttonStyle(.plain)
                     }
@@ -130,25 +173,50 @@ struct TaskEditorSheet: View {
 
     private var recurrenceCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("HOW OFTEN IT NEEDS DOING")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("HOW OFTEN IT NEEDS DOING"))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             Picker("Schedule Mode", selection: $scheduleMode) {
                 Text("After Last Done").tag(ScheduleMode.rollingFromLastDone)
                 Text("Specific Days").tag(ScheduleMode.fixedCalendar)
+                Text("When Able").tag(ScheduleMode.flexibleWhenAble)
             }
             .pickerStyle(.segmented)
 
             Text(scheduleMode.subtitle)
-                .font(.caption)
+                .themeFont(.caption, in: theme)
                 .foregroundStyle(theme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if scheduleMode == .rollingFromLastDone {
+            if scheduleMode == .rollingFromLastDone || scheduleMode == .flexibleWhenAble {
+                let presets: [(Int, String)] = scheduleMode == .flexibleWhenAble
+                    ? [(7, "Anytime This Week"), (14, "Every 2 Weeks"), (30, "Once a Month")]
+                    : [(1, "Daily"), (2, "Every 2d"), (3, "Every 3d"), (7, "Weekly"), (14, "Every 2w"), (30, "Monthly")]
+
+                FlowChipLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                    ForEach(presets, id: \.1) { days, label in
+                        let selected = intervalUnit == .days && intervalCount == days
+                        Button(label) {
+                            HapticsEngine.shared.playMechanicalTap()
+                            intervalUnit = .days
+                            intervalCount = days
+                        }
+                        .themeFont(.pillLabel, in: theme)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                .fill(selected ? (scheduleMode == .flexibleWhenAble ? theme.accentSecondary : theme.accentPrimary) : theme.canvasSecondary)
+                        )
+                        .foregroundStyle(selected ? (scheduleMode == .flexibleWhenAble ? theme.onAccentSecondary : theme.onAccentPrimary) : theme.primaryInk)
+                        .buttonStyle(.plain)
+                    }
+                }
+
                 HStack(spacing: 10) {
-                    Stepper("Every **\(intervalCount)**", value: $intervalCount, in: 1...90)
-                        .font(.subheadline)
+                    Stepper(scheduleMode == .flexibleWhenAble ? "Once every **\(intervalCount)**" : "Every **\(intervalCount)**", value: $intervalCount, in: 1...90)
+                        .themeFont(.body, in: theme)
                     Picker("Unit", selection: $intervalUnit) {
                         ForEach(IntervalUnit.allCases) { u in
                             Text(intervalCount == 1 ? u.singularLabel : u.pluralLabel).tag(u)
@@ -156,30 +224,13 @@ struct TaskEditorSheet: View {
                     }
                     .pickerStyle(.menu)
                 }
-
-                FlowChipLayout(horizontalSpacing: 6, verticalSpacing: 6) {
-                    ForEach([(1, "Daily"), (2, "Every 2d"), (3, "Every 3d"), (7, "Weekly"), (14, "Every 2w"), (30, "Monthly")], id: \.1) { days, label in
-                        let selected = intervalUnit == .days && intervalCount == days
-                        Button(label) {
-                            intervalUnit = .days
-                            intervalCount = days
-                        }
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule().fill(selected ? theme.accentPrimary : theme.canvasSecondary)
-                        )
-                        .foregroundStyle(selected ? theme.onAccentPrimary : theme.primaryInk)
-                        .buttonStyle(.plain)
-                    }
-                }
             } else {
                 let symbols = Calendar.current.shortWeekdaySymbols
                 HStack(spacing: 6) {
                     ForEach(1...7, id: \.self) { day in
                         let active = fixedWeekdays.contains(day)
                         Button {
+                            HapticsEngine.shared.playMechanicalTap()
                             if active && fixedWeekdays.count > 1 {
                                 fixedWeekdays.remove(day)
                             } else {
@@ -187,11 +238,11 @@ struct TaskEditorSheet: View {
                             }
                         } label: {
                             Text(String(symbols[day - 1].prefix(2)))
-                                .font(.caption.weight(.heavy))
+                                .themeFont(.captionStrong, in: theme)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 9)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 6 : 9, style: .continuous)
                                         .fill(active ? theme.accentPrimary : theme.canvasSecondary)
                                 )
                                 .foregroundStyle(active ? theme.onAccentPrimary : theme.primaryInk)
@@ -207,22 +258,23 @@ struct TaskEditorSheet: View {
 
     private var effortAndTimeCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("EFFORT & TIME ESTIMATE")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("EFFORT & TIME ESTIMATE"))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             HStack(spacing: 8) {
                 ForEach(EnergyLevel.allCases) { level in
                     let active = energyLevel == level
                     Button {
+                        HapticsEngine.shared.playMechanicalTap()
                         energyLevel = level
                     } label: {
                         Text(level.badgeText)
-                            .font(.caption.weight(.bold))
+                            .themeFont(.pillLabel, in: theme)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
                             .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
                                     .fill(active ? theme.accentPrimary : theme.canvasSecondary)
                             )
                             .foregroundStyle(active ? theme.onAccentPrimary : theme.primaryInk)
@@ -233,21 +285,24 @@ struct TaskEditorSheet: View {
 
             FlowChipLayout(horizontalSpacing: 7, verticalSpacing: 7) {
                 Text("Approx time:")
-                    .font(.caption.weight(.semibold))
+                    .themeFont(.captionStrong, in: theme)
                     .foregroundStyle(theme.secondaryInk)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
 
                 ForEach(minuteOptions, id: \.self) { mins in
+                    let isSelected = estimatedMinutes == mins
                     Button("\(mins) min") {
+                        HapticsEngine.shared.playMechanicalTap()
                         estimatedMinutes = mins
                     }
-                    .font(.caption.weight(.heavy))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .themeFont(.pillLabel, in: theme)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6.5)
                     .background(
-                        Capsule().fill(estimatedMinutes == mins ? theme.warmingColor : theme.canvasSecondary)
+                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                            .fill(isSelected ? theme.warmingColor : theme.canvasSecondary)
                     )
-                    .foregroundStyle(estimatedMinutes == mins ? Color(hex: "#121317") : theme.primaryInk)
+                    .foregroundStyle(isSelected ? theme.onWarming : theme.primaryInk)
                     .buttonStyle(.plain)
                 }
             }
@@ -258,88 +313,206 @@ struct TaskEditorSheet: View {
 
     private var persistentReminderCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle(isOn: $remindersEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("REPEATING DUE-DAY REMINDERS")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(theme.secondaryInk)
-                    Text("Keeps gently reminding you on the due day until marked Done")
-                        .font(.caption2)
-                        .foregroundStyle(theme.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .tint(theme.accentPrimary)
+            if scheduleMode == .flexibleWhenAble {
+                Text(theme.hudTag("REMINDER STYLE · WHEN ABLE"))
+                    .themeFont(.microTag, in: theme)
+                    .foregroundStyle(theme.accentSecondary)
 
-            if remindersEnabled {
-                Text("How often to remind you when due:")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(theme.primaryInk)
+                Text("Because this is a 'Pick Up When Able' task, it never nags individually or triggers overdue alarms.")
+                    .themeFont(.caption, in: theme)
+                    .foregroundStyle(theme.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                FlowChipLayout(horizontalSpacing: 7, verticalSpacing: 7) {
-                    ForEach(nagOptions, id: \.self) { mins in
-                        let label = ChoreTask.humanIntervalText(forMinutes: mins)
-                        Button(label) {
-                            nagIntervalMinutes = mins
-                        }
-                        .font(.caption.weight(.heavy))
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 8)
-                        .background(
-                            Capsule().fill(nagIntervalMinutes == mins ? theme.dueNowColor : theme.canvasSecondary)
-                        )
-                        .foregroundStyle(nagIntervalMinutes == mins ? .white : theme.primaryInk)
-                        .buttonStyle(.plain)
-                    }
-                }
-
+                let digestSummary = ADHOUSEDPreferences.shared.openChoresDigestConfig.summaryText
                 VStack(spacing: 8) {
-                    ForEach(ReminderIntensityTier.allCases) { tier in
-                        let active = intensityTier == tier
-                        Button {
-                            intensityTier = tier
-                            if tier == .cutoffSystemAlarm {
-                                Task {
-                                    #if canImport(AlarmKit)
-                                    if #available(iOS 26.1, *) {
-                                        _ = await ReminderCoordinator.shared.requestAlarmKitPermission()
-                                    }
-                                    #endif
-                                }
+                    Button {
+                        HapticsEngine.shared.playMechanicalTap()
+                        remindersEnabled = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "calendar.badge.clock")
+                                .foregroundStyle(remindersEnabled ? theme.accentSecondary : theme.secondaryInk)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Include in Weekly Summary Ping")
+                                    .themeFont(.subheadlineStrong, in: theme)
+                                    .foregroundStyle(theme.primaryInk)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text("Counted in your gentle 'X chores open this week' digest (\(digestSummary)).")
+                                    .themeFont(.caption, in: theme)
+                                    .foregroundStyle(theme.secondaryInk)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: tier.symbolName)
-                                    .foregroundStyle(active ? theme.dueNowColor : theme.secondaryInk)
-                                    .frame(width: 24)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(tier.title)
-                                        .font(.subheadline.weight(.bold))
-                                        .foregroundStyle(theme.primaryInk)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Text(tier.explanation)
-                                        .font(.caption2)
-                                        .foregroundStyle(theme.secondaryInk)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer()
-                                Image(systemName: active ? "largecircle.fill.circle" : "circle")
-                                    .foregroundStyle(active ? theme.dueNowColor : theme.secondaryInk)
-                            }
-                            .padding(11)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(active ? theme.dueNowColor.opacity(0.12) : theme.canvasSecondary)
-                            )
+                            Spacer()
+                            Image(systemName: remindersEnabled ? "largecircle.fill.circle" : "circle")
+                                .foregroundStyle(remindersEnabled ? theme.accentSecondary : theme.secondaryInk)
                         }
-                        .buttonStyle(.plain)
+                        .padding(11)
+                        .background(
+                            RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 12, style: .continuous)
+                                .fill(remindersEnabled ? theme.accentSecondary.opacity(0.14) : theme.canvasSecondary)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        HapticsEngine.shared.playMechanicalTap()
+                        remindersEnabled = false
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "bell.slash.fill")
+                                .foregroundStyle(!remindersEnabled ? theme.accentSecondary : theme.secondaryInk)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("No Reminder at All · Silent")
+                                    .themeFont(.subheadlineStrong, in: theme)
+                                    .foregroundStyle(theme.primaryInk)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text("Completely silent. Just sits in 'Pick Up When Able' for either person to grab.")
+                                    .themeFont(.caption, in: theme)
+                                    .foregroundStyle(theme.secondaryInk)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                            Image(systemName: !remindersEnabled ? "largecircle.fill.circle" : "circle")
+                                .foregroundStyle(!remindersEnabled ? theme.accentSecondary : theme.secondaryInk)
+                        }
+                        .padding(11)
+                        .background(
+                            RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 12, style: .continuous)
+                                .fill(!remindersEnabled ? theme.accentSecondary.opacity(0.14) : theme.canvasSecondary)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Toggle(isOn: $remindersEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(theme.hudTag("REPEATING DUE-DAY REMINDERS"))
+                            .themeFont(.microTag, in: theme)
+                            .foregroundStyle(theme.secondaryInk)
+                        Text("Keeps gently reminding you on the due day until marked Done")
+                            .themeFont(.caption, in: theme)
+                            .foregroundStyle(theme.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .tint(theme.accentPrimary)
 
-                if intensityTier == .cutoffSystemAlarm {
-                    Stepper("Evening Alarm at **\(alarmCutoffHour):00**", value: $alarmCutoffHour, in: 12...23)
-                        .font(.caption.weight(.bold))
+                if remindersEnabled {
+                    Text("How often to remind you when due:")
+                        .themeFont(.captionStrong, in: theme)
+                        .foregroundStyle(theme.primaryInk)
+
+                    FlowChipLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+                        ForEach(nagOptions, id: \.self) { mins in
+                            let label = ChoreTask.humanIntervalText(forMinutes: mins)
+                            let active = nagIntervalMinutes == mins
+                            Button(label) {
+                                HapticsEngine.shared.playMechanicalTap()
+                                nagIntervalMinutes = mins
+                            }
+                            .themeFont(.pillLabel, in: theme)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                    .fill(active ? theme.dueNowColor : theme.canvasSecondary)
+                            )
+                            .foregroundStyle(active ? theme.onDueNow : theme.primaryInk)
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    // Progressive Disclosure for Reminder Style & Cutoff Alarm
+                    Button {
+                        HapticsEngine.shared.playMechanicalTap()
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                            showReminderStyleDetails.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: intensityTier.symbolName)
+                                .foregroundStyle(theme.dueNowColor)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Style: \(intensityTier.title)")
+                                    .themeFont(.captionStrong, in: theme)
+                                    .foregroundStyle(theme.primaryInk)
+                                if intensityTier == .cutoffSystemAlarm {
+                                    Text("Evening alarm at \(alarmCutoffHour):00")
+                                        .themeFont(.caption, in: theme)
+                                        .foregroundStyle(theme.secondaryInk)
+                                }
+                            }
+                            Spacer()
+                            Text(showReminderStyleDetails ? "Hide" : "Change Style")
+                                .themeFont(.microTag, in: theme)
+                                .foregroundStyle(theme.accentPrimary)
+                            Image(systemName: showReminderStyleDetails ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(theme.secondaryInk)
+                        }
+                        .padding(11)
+                        .background(
+                            RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 11, style: .continuous)
+                                .fill(theme.canvasSecondary)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    if showReminderStyleDetails {
+                        VStack(spacing: 8) {
+                            ForEach(ReminderIntensityTier.allCases) { tier in
+                                let active = intensityTier == tier
+                                Button {
+                                    HapticsEngine.shared.playMechanicalTap()
+                                    intensityTier = tier
+                                    if tier == .cutoffSystemAlarm {
+                                        Task {
+                                            #if canImport(AlarmKit)
+                                            if #available(iOS 26.1, *) {
+                                                _ = await ReminderCoordinator.shared.requestAlarmKitPermission()
+                                            }
+                                            #endif
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: tier.symbolName)
+                                            .foregroundStyle(active ? theme.dueNowColor : theme.secondaryInk)
+                                            .frame(width: 24)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(tier.title)
+                                                .themeFont(.subheadlineStrong, in: theme)
+                                                .foregroundStyle(theme.primaryInk)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            Text(tier.explanation)
+                                                .themeFont(.caption, in: theme)
+                                                .foregroundStyle(theme.secondaryInk)
+                                                .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        Spacer()
+                                        Image(systemName: active ? "largecircle.fill.circle" : "circle")
+                                            .foregroundStyle(active ? theme.dueNowColor : theme.secondaryInk)
+                                    }
+                                    .padding(11)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 12, style: .continuous)
+                                            .fill(active ? theme.dueNowColor.opacity(0.14) : theme.canvasSecondary)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        if intensityTier == .cutoffSystemAlarm {
+                            Stepper("Evening Alarm at **\(alarmCutoffHour):00**", value: $alarmCutoffHour, in: 12...23)
+                                .themeFont(.captionStrong, in: theme)
+                        }
+                    }
                 }
             }
         }
@@ -349,39 +522,92 @@ struct TaskEditorSheet: View {
 
     private var householdAssignmentCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("WHO DOES THIS CHORE?")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("WHO DOES THIS CHORE? · FOR TAKING"))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
-            Picker("Assignment", selection: $assignmentMode) {
-                ForEach(AssignmentMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            Text(assignmentMode.subtitle)
-                .font(.caption2)
-                .foregroundStyle(theme.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if assignmentMode == .assigned {
-                FlowChipLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                    ForEach(members) { m in
-                        let active = (selectedOwnerID ?? members.first?.id) == m.id
-                        Button {
-                            selectedOwnerID = m.id
-                        } label: {
-                            Text("\(m.emoji) \(m.displayName)")
-                                .font(.caption.weight(.bold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(Capsule().fill(active ? theme.accentSecondary : theme.canvasSecondary))
-                                .foregroundStyle(active ? theme.onAccentSecondary : theme.primaryInk)
-                        }
-                        .buttonStyle(.plain)
+            if members.count > 1 {
+                Picker("Assignment", selection: $assignmentMode) {
+                    ForEach(AssignmentMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
                     }
                 }
+                .pickerStyle(.segmented)
+
+                Text(assignmentMode.subtitle)
+                    .themeFont(.caption, in: theme)
+                    .foregroundStyle(theme.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if assignmentMode == .assigned {
+                    FlowChipLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                        ForEach(members) { m in
+                            let active = (selectedOwnerID ?? members.first?.id) == m.id
+                            Button {
+                                HapticsEngine.shared.playMechanicalTap()
+                                selectedOwnerID = m.id
+                            } label: {
+                                Text("\(m.emoji) \(m.displayName)")
+                                    .themeFont(.pillLabel, in: theme)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                            .fill(active ? theme.accentSecondary : theme.canvasSecondary)
+                                    )
+                                    .foregroundStyle(active ? theme.onAccentSecondary : theme.primaryInk)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            if assignmentMode == .anyone || scheduleMode == .flexibleWhenAble {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Claim for this week ('I'll Take It' — auto-returns at week end):")
+                        .themeFont(.captionStrong, in: theme)
+                        .foregroundStyle(theme.primaryInk)
+
+                    FlowChipLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                        let isUpForGrabs = (claimedByMemberID == nil)
+                        Button {
+                            HapticsEngine.shared.playMechanicalTap()
+                            claimedByMemberID = nil
+                        } label: {
+                            Text("Up for Grabs")
+                                .themeFont(.pillLabel, in: theme)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                        .fill(isUpForGrabs ? theme.accentSecondary : theme.canvasSecondary)
+                                )
+                                .foregroundStyle(isUpForGrabs ? theme.onAccentSecondary : theme.primaryInk)
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(members) { m in
+                            let isClaimedByM = (claimedByMemberID == m.id)
+                            Button {
+                                HapticsEngine.shared.playMechanicalTap()
+                                claimedByMemberID = m.id
+                            } label: {
+                                Text("👋 Taken by \(m.emoji) \(m.displayName)")
+                                    .themeFont(.pillLabel, in: theme)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                            .fill(isClaimedByM ? theme.accentSecondary : theme.canvasSecondary)
+                                    )
+                                    .foregroundStyle(isClaimedByM ? theme.onAccentSecondary : theme.primaryInk)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.top, members.count > 1 ? 4 : 0)
             }
         }
         .padding(15)
@@ -392,11 +618,11 @@ struct TaskEditorSheet: View {
         Toggle(isOn: $alsoSaveToCatalog) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Also save to my Chore & Activity Catalog")
-                    .font(.subheadline.weight(.bold))
+                    .themeFont(.subheadlineStrong, in: theme)
                     .foregroundStyle(theme.primaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Keeps this custom item in your Catalog for future re-use or sharing")
-                    .font(.caption2)
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -408,18 +634,18 @@ struct TaskEditorSheet: View {
 
     private var singleChorePauseCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("PAUSE THIS CHORE")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("PAUSE THIS CHORE"))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.warmingColor)
 
             Toggle(isOn: $isChorePausedUntilDate) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Pause Chore & Reminders Until Date & Time")
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.subheadlineStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Silences notifications for this chore without deleting it")
-                        .font(.caption2)
+                        .themeFont(.caption, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -433,7 +659,7 @@ struct TaskEditorSheet: View {
                     in: Date.now.addingTimeInterval(600)...,
                     displayedComponents: [.date, .hourAndMinute]
                 )
-                .font(.subheadline.weight(.bold))
+                .themeFont(.subheadlineStrong, in: theme)
             }
         }
         .padding(15)
@@ -451,7 +677,8 @@ struct TaskEditorSheet: View {
             HStack {
                 Spacer()
                 Label("Remove / Archive Chore", systemImage: "trash")
-                    .font(.subheadline.weight(.bold))
+                    .themeFont(.subheadlineStrong, in: theme)
+                    .foregroundStyle(theme.urgentColor)
                 Spacer()
             }
             .padding(13)
@@ -479,9 +706,11 @@ struct TaskEditorSheet: View {
         remindersEnabled = t.remindersEnabled
         nagIntervalMinutes = t.nagIntervalMinutes
         intensityTier = t.intensityTier
+        showReminderStyleDetails = (t.intensityTier == .cutoffSystemAlarm)
         alarmCutoffHour = max(12, min(23, t.alarmCutoffMinutes / 60))
         assignmentMode = t.assignmentMode
         selectedOwnerID = t.assignedMemberIDs.first ?? members.first?.id
+        claimedByMemberID = t.activeClaimedByMemberID()
         if let paused = t.pausedUntil, paused > .now {
             isChorePausedUntilDate = true
             chorePausedUntil = paused
@@ -526,6 +755,8 @@ struct TaskEditorSheet: View {
             task.alarmCutoffMinutes = alarmCutoffHour * 60
             task.assignmentMode = assignmentMode
             task.assignedMemberIDs = assignedIDs
+            task.claimedByMemberID = claimedByMemberID
+            task.claimedExpiresAt = claimedByMemberID != nil ? task.defaultClaimExpirationDate(from: .now) : nil
             task.pausedUntil = isChorePausedUntilDate ? chorePausedUntil : nil
             task.deferredUntilDate = isChorePausedUntilDate ? chorePausedUntil : nil
             task.updatedAt = .now
@@ -550,6 +781,8 @@ struct TaskEditorSheet: View {
                 assignmentMode: assignmentMode,
                 assignedMemberIDs: assignedIDs
             )
+            newTask.claimedByMemberID = claimedByMemberID
+            newTask.claimedExpiresAt = claimedByMemberID != nil ? newTask.defaultClaimExpirationDate(from: .now) : nil
             modelContext.insert(newTask)
 
             if alsoSaveToCatalog {

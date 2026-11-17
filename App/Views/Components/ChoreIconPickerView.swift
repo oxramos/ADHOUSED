@@ -26,11 +26,11 @@ struct ChoreIconPickerView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Icon Style")
-                        .font(.caption.weight(.heavy))
+                    Text(theme.hudTag("ICON STYLE"))
+                        .themeFont(.microTag, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                     Text(currentIconLabel)
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.subheadlineStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -47,11 +47,14 @@ struct ChoreIconPickerView: View {
                         Image(systemName: isExpandedAllPacks ? "chevron.up" : "square.grid.3x3.fill")
                         Text(isExpandedAllPacks ? "Fewer Icons" : "Browse All Icons")
                     }
-                    .font(.caption.weight(.bold))
+                    .themeFont(.captionStrong, in: theme)
                     .foregroundStyle(theme.accentPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(theme.accentPrimary.opacity(0.14)))
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                            .fill(theme.accentPrimary.opacity(0.14))
+                    )
                 }
                 .buttonStyle(.plain)
             }
@@ -77,11 +80,12 @@ struct ChoreIconPickerView: View {
                                 selectedPack = pack
                             } label: {
                                 Text(pack.title)
-                                    .font(.caption.weight(.bold))
+                                    .themeFont(.pillLabel, in: theme)
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 7)
                                     .background(
-                                        Capsule().fill(active ? theme.accentPrimary : theme.canvasSecondary)
+                                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                            .fill(active ? theme.accentPrimary : theme.canvasSecondary)
                                     )
                                     .foregroundStyle(active ? theme.onAccentPrimary : theme.primaryInk)
                             }

@@ -29,6 +29,7 @@ struct ChoreCatalogSheet: View {
     @State private var draftTitle: String = ""
     @State private var draftIcon: String = "sparkles"
     @State private var draftRoom: RoomCategory = .general
+    @State private var draftScheduleMode: ScheduleMode = .rollingFromLastDone
     @State private var draftIntervalCount: Int = 7
     @State private var draftIntervalUnit: IntervalUnit = .days
     @State private var draftEnergy: EnergyLevel = .lowSpoons
@@ -80,7 +81,7 @@ struct ChoreCatalogSheet: View {
                                 Image(systemName: "checkmark.circle.fill")
                                     .foregroundStyle(theme.freshColor)
                                 Text(banner)
-                                    .font(.caption.weight(.bold))
+                                    .themeFont(.chip, in: theme)
                                     .foregroundStyle(theme.primaryInk)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer()
@@ -99,6 +100,7 @@ struct ChoreCatalogSheet: View {
                     }
                     .padding(18)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle("Chore & Activity Catalog")
             .navigationBarTitleDisplayMode(.inline)
@@ -141,11 +143,11 @@ struct ChoreCatalogSheet: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Add Your Own Chore or Activity to Catalog")
-                            .font(.subheadline.weight(.heavy))
+                            .themeFont(.bodyStrong, in: theme)
                             .foregroundStyle(theme.primaryInk)
                             .fixedSize(horizontal: false, vertical: true)
                         Text("Save custom routines, hobbies, pet care, or home tasks permanently in your catalog.")
-                            .font(.caption)
+                            .themeFont(.caption, in: theme)
                             .foregroundStyle(theme.secondaryInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -164,18 +166,14 @@ struct ChoreCatalogSheet: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     TextField("Activity or chore name (e.g., Water balcony plants, Clean espresso bar)…", text: $draftTitle)
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.bodyStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
-                        .padding(12)
-                        .background(
-                            RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 8 : 12, style: .continuous)
-                                .fill(theme.canvasSecondary)
-                        )
+                        .adhousedInputField()
 
                     // Room / Category Picker
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Room or Category")
-                            .font(.caption.weight(.bold))
+                            .themeFont(.chip, in: theme)
                             .foregroundStyle(theme.secondaryInk)
 
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -190,13 +188,14 @@ struct ChoreCatalogSheet: View {
                                             Image(systemName: room.symbolName)
                                             Text(room.shortTitle)
                                         }
-                                        .font(.caption.weight(.bold))
+                                        .themeFont(.chip, in: theme)
                                         .padding(.horizontal, 11)
                                         .padding(.vertical, 7)
                                         .background(
-                                            Capsule().fill(selected ? theme.roomAccent(for: room) : theme.canvasSecondary)
+                                            RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                                .fill(selected ? theme.roomAccent(for: room) : theme.canvasSecondary)
                                         )
-                                        .foregroundStyle(selected ? .white : theme.primaryInk)
+                                        .foregroundStyle(selected ? theme.onRoomAccent(for: room) : theme.primaryInk)
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -212,9 +211,15 @@ struct ChoreCatalogSheet: View {
 
                     // Frequency Presets
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("How Often")
-                            .font(.caption.weight(.bold))
+                        Text("Schedule Style & Frequency")
+                            .themeFont(.chip, in: theme)
                             .foregroundStyle(theme.secondaryInk)
+
+                        Picker("Schedule Mode", selection: $draftScheduleMode) {
+                            Text("After Last Done").tag(ScheduleMode.rollingFromLastDone)
+                            Text("When Able · Up for Grabs").tag(ScheduleMode.flexibleWhenAble)
+                        }
+                        .pickerStyle(.segmented)
 
                         FlowChipLayout(horizontalSpacing: 6, verticalSpacing: 6) {
                             ForEach(
@@ -234,11 +239,12 @@ struct ChoreCatalogSheet: View {
                                     draftIntervalCount = count
                                     draftIntervalUnit = unit
                                 }
-                                .font(.caption.weight(.bold))
+                                .themeFont(.chip, in: theme)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
                                 .background(
-                                    Capsule().fill(active ? theme.accentPrimary : theme.canvasSecondary)
+                                    RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                        .fill(active ? theme.accentPrimary : theme.canvasSecondary)
                                 )
                                 .foregroundStyle(active ? theme.onAccentPrimary : theme.primaryInk)
                                 .buttonStyle(.plain)
@@ -250,13 +256,13 @@ struct ChoreCatalogSheet: View {
                             value: $draftIntervalCount,
                             in: 1...90
                         )
-                        .font(.caption)
+                        .themeFont(.caption, in: theme)
                     }
 
                     // Effort & Minutes
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Effort & Time")
-                            .font(.caption.weight(.bold))
+                            .themeFont(.chip, in: theme)
                             .foregroundStyle(theme.secondaryInk)
 
                         HStack(spacing: 8) {
@@ -266,11 +272,11 @@ struct ChoreCatalogSheet: View {
                                     draftEnergy = level
                                 } label: {
                                     Text(level.badgeText)
-                                        .font(.caption.weight(.bold))
+                                        .themeFont(.chip, in: theme)
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 8)
                                         .background(
-                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 6 : 9, style: .continuous)
                                                 .fill(active ? theme.accentPrimary : theme.canvasSecondary)
                                         )
                                         .foregroundStyle(active ? theme.onAccentPrimary : theme.primaryInk)
@@ -281,19 +287,20 @@ struct ChoreCatalogSheet: View {
 
                         HStack(spacing: 6) {
                             Text("Approx time:")
-                                .font(.caption)
+                                .themeFont(.caption, in: theme)
                                 .foregroundStyle(theme.secondaryInk)
                             ForEach([2, 5, 10, 15, 30], id: \.self) { mins in
                                 Button("\(mins) min") {
                                     draftMinutes = mins
                                 }
-                                .font(.caption.weight(.bold))
+                                .themeFont(.chip, in: theme)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 6)
                                 .background(
-                                    Capsule().fill(draftMinutes == mins ? theme.warmingColor : theme.canvasSecondary)
+                                    RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                        .fill(draftMinutes == mins ? theme.warmingColor : theme.canvasSecondary)
                                 )
-                                .foregroundStyle(draftMinutes == mins ? Color(hex: "#121317") : theme.primaryInk)
+                                .foregroundStyle(draftMinutes == mins ? theme.onWarming : theme.primaryInk)
                                 .buttonStyle(.plain)
                             }
                         }
@@ -301,7 +308,7 @@ struct ChoreCatalogSheet: View {
 
                     Toggle(isOn: $alsoAddToActiveHomeNow) {
                         Text("Also add to my active home chores right now")
-                            .font(.caption.weight(.bold))
+                            .themeFont(.chip, in: theme)
                             .foregroundStyle(theme.primaryInk)
                     }
                     .tint(theme.accentPrimary)
@@ -313,7 +320,7 @@ struct ChoreCatalogSheet: View {
                             Image(systemName: "plus.circle.fill")
                             Text(alsoAddToActiveHomeNow ? "Save to Catalog & Add to Home" : "Save to Catalog")
                         }
-                        .font(.subheadline.weight(.heavy))
+                        .themeFont(.bodyStrong, in: theme)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                     }
@@ -334,7 +341,7 @@ struct ChoreCatalogSheet: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(theme.secondaryInk)
                 TextField("Search chores & activities…", text: $searchText)
-                    .font(.subheadline)
+                    .themeFont(.body, in: theme)
                     .foregroundStyle(theme.primaryInk)
                 if !searchText.isEmpty {
                     Button {
@@ -342,7 +349,10 @@ struct ChoreCatalogSheet: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(theme.secondaryInk)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 12)
@@ -400,16 +410,18 @@ struct ChoreCatalogSheet: View {
                 }
                 Text(label)
             }
-            .font(.caption.weight(.bold))
+            .themeFont(.chip, in: theme)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(
-                Capsule().fill(isSelected ? tint : theme.cardSurface)
+                RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                    .fill(isSelected ? tint : theme.cardSurface)
             )
-            .foregroundStyle(isSelected ? .white : theme.primaryInk)
+            .foregroundStyle(isSelected ? Color.idealForeground(on: tint) : theme.primaryInk)
             .overlay {
                 if !isSelected {
-                    Capsule().strokeBorder(theme.borderInk, lineWidth: 0.9)
+                    RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                        .strokeBorder(theme.borderInk, lineWidth: 0.9)
                 }
             }
         }
@@ -428,13 +440,13 @@ struct ChoreCatalogSheet: View {
                     Text(scopeFilter == .customOnly
                          ? "You haven't saved any custom catalog items yet."
                          : "No catalog items match \"\(searchText)\".")
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.bodyStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                         .multilineTextAlignment(.center)
                     Button("Create Custom Item Above") {
                         showingNewCatalogItemCreator = true
                     }
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: theme)
                     .foregroundStyle(theme.accentPrimary)
                 }
                 .frame(maxWidth: .infinity)
@@ -462,7 +474,7 @@ struct ChoreCatalogSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(tpl.title)
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.bodyStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -477,7 +489,7 @@ struct ChoreCatalogSheet: View {
                 }
 
                 Text("\(tpl.room.shortTitle) · \(tpl.cadenceTag) · ~\(tpl.estimatedMinutes) min · \(tpl.energyLevel.badgeText)")
-                    .font(.caption)
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -493,8 +505,9 @@ struct ChoreCatalogSheet: View {
                         Image(systemName: "trash")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(theme.secondaryInk)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 36, height: 36)
                             .background(Circle().fill(theme.canvasSecondary))
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Delete custom catalog item")
@@ -505,11 +518,14 @@ struct ChoreCatalogSheet: View {
                         Image(systemName: "checkmark")
                         Text("Added")
                     }
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: theme)
                     .foregroundStyle(theme.freshColor)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(Capsule().fill(theme.freshColor.opacity(0.14)))
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                            .fill(theme.freshColor.opacity(0.14))
+                    )
                 } else {
                     Button {
                         adoptSingleTemplate(tpl)
@@ -518,7 +534,7 @@ struct ChoreCatalogSheet: View {
                             Image(systemName: "plus")
                             Text("Add")
                         }
-                        .font(.caption.weight(.heavy))
+                        .themeFont(.chip, in: theme)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                     }
@@ -552,7 +568,7 @@ struct ChoreCatalogSheet: View {
             title: trimmed,
             iconSymbol: draftIcon,
             room: draftRoom,
-            scheduleMode: .rollingFromLastDone,
+            scheduleMode: draftScheduleMode,
             intervalUnit: draftIntervalUnit,
             intervalCount: draftIntervalCount,
             energyLevel: draftEnergy,

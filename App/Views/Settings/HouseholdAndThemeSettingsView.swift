@@ -22,15 +22,76 @@ struct HouseholdAndThemeSettingsView: View {
 
     @State private var customizingPreset: ThemePreset? = nil
     @State private var showingPartnerSharing: Bool = false
+    @State private var showingVacationBreakSheet: Bool = false
     @State private var statusBannerMessage: String? = nil
     @State private var currentAlternateIconName: String? = nil
 
-    private let appIconChoices: [(iconName: String?, label: String, previewBg: String, previewAccent: String)] = [
-        (nil, "Default", "#232530", "#65D496"),
-        ("AppIconOmarchyTokyo", "Tokyo Night", "#1A1B26", "#7AA2F7"),
-        ("AppIconOmarchyCatppuccin", "Catppuccin", "#1E1E2E", "#CBA6F7"),
-        ("AppIconOmarchyMatte", "Matte Black", "#0E0E10", "#55D197"),
-        ("AppIconQuietLinen", "Quiet Linen", "#F6F4EF", "#5E8C71")
+    private struct AppIconChoiceItem: Identifiable {
+        let iconName: String?
+        let label: String
+        let previewBg: String
+        let borderColors: [String]
+        let bandColors: [String]
+        var id: String { iconName ?? "default" }
+    }
+
+    private let appIconChoices: [AppIconChoiceItem] = [
+        AppIconChoiceItem(
+            iconName: nil,
+            label: "Cyber-Home",
+            previewBg: "#0F1322",
+            borderColors: ["#34D399", "#38BDF8", "#818CF8"],
+            bandColors: ["#A7F3D0", "#34D399", "#38BDF8", "#818CF8"]
+        ),
+        AppIconChoiceItem(
+            iconName: "AppIconOmarchyTokyo",
+            label: "Tokyo Night",
+            previewBg: "#151621",
+            borderColors: ["#7DCFFF", "#7AA2F7", "#BB9AF7"],
+            bandColors: ["#E0E8FF", "#7DCFFF", "#7AA2F7", "#BB9AF7"]
+        ),
+        AppIconChoiceItem(
+            iconName: "AppIconOmarchyCatppuccin",
+            label: "Catppuccin",
+            previewBg: "#181825",
+            borderColors: ["#F5C2E7", "#CBA6F7", "#FAB387"],
+            bandColors: ["#F5E0DC", "#F5C2E7", "#CBA6F7", "#FAB387"]
+        ),
+        AppIconChoiceItem(
+            iconName: "AppIconOmarchyMatte",
+            label: "Matte Black",
+            previewBg: "#08090C",
+            borderColors: ["#34D399", "#10B981", "#38BDF8"],
+            bandColors: ["#D1FAE5", "#34D399", "#10B981", "#059669"]
+        ),
+        AppIconChoiceItem(
+            iconName: "AppIconOmarchyAmber",
+            label: "Solar Amber",
+            previewBg: "#181008",
+            borderColors: ["#FAEE68", "#E8AC3F", "#FE5E35"],
+            bandColors: ["#FFF6BA", "#FAEE68", "#F5B841", "#FE5E35"]
+        ),
+        AppIconChoiceItem(
+            iconName: "AppIconOmarchyCyberpunk",
+            label: "Cyberpunk",
+            previewBg: "#110622",
+            borderColors: ["#00F0FF", "#9D4EDD", "#FF2A85"],
+            bandColors: ["#00F0FF", "#B5179E", "#FF2A85", "#FFBE0B"]
+        ),
+        AppIconChoiceItem(
+            iconName: "AppIconQuattroMinimal",
+            label: "Quattro Slate",
+            previewBg: "#151A24",
+            borderColors: ["#E2E8F0", "#94A3B8", "#64748B"],
+            bandColors: ["#F8FAFC", "#CBD5E1", "#94A3B8", "#64748B"]
+        ),
+        AppIconChoiceItem(
+            iconName: "AppIconQuietLinen",
+            label: "Quiet Linen",
+            previewBg: "#EDE7D9",
+            borderColors: ["#4C755D", "#8F7E68", "#B8644B"],
+            bandColors: ["#6B967D", "#4C755D", "#8C7A65", "#B8644B"]
+        )
     ]
 
     var body: some View {
@@ -42,12 +103,12 @@ struct HouseholdAndThemeSettingsView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         if let msg = statusBannerMessage {
                             Text(msg)
-                                .font(.caption.weight(.bold))
+                                .themeFont(.captionStrong, in: theme)
                                 .foregroundStyle(theme.primaryInk)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .adhousedCard(highlightTint: theme.accentPrimary, compact: true)
+                                .adhousedCard(highlightTint: theme.accentPrimary, leadingStripe: theme.accentPrimary, compact: true)
                         }
 
                         partnerAndCloudSummaryCard
@@ -55,6 +116,7 @@ struct HouseholdAndThemeSettingsView: View {
                         themeStudioGallerySection
                         iconFlavorAndAppIconSection
                         vacationAndBreakSection
+                        openChoresDigestSection
                         daytimeReminderWindowSection
                     }
                     .padding(18)
@@ -70,10 +132,15 @@ struct HouseholdAndThemeSettingsView: View {
             }
             .sheet(item: $customizingPreset) { preset in
                 ThemeColorCustomizerSheet(preset: preset, prefs: prefs)
-                    .preferredColorScheme(theme.isDark ? .dark : .light)
             }
             .sheet(isPresented: $showingPartnerSharing) {
                 PartnerSharingSheet(session: session, prefs: prefs)
+                    .fontDesign(theme.fontDesign)
+                    .environment(\.adhousedTheme, theme)
+                    .preferredColorScheme(theme.isDark ? .dark : .light)
+            }
+            .sheet(isPresented: $showingVacationBreakSheet) {
+                VacationBreakSheet(session: session, prefs: prefs)
                     .fontDesign(theme.fontDesign)
                     .environment(\.adhousedTheme, theme)
                     .preferredColorScheme(theme.isDark ? .dark : .light)
@@ -102,11 +169,11 @@ struct HouseholdAndThemeSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(householdName)
-                        .font(.headline.weight(.heavy))
+                        .themeFont(.cardTitle, in: theme)
                         .foregroundStyle(theme.primaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("\(members.count) \(members.count == 1 ? "person" : "people") · Share via iCloud with your partner")
-                        .font(.caption)
+                        .themeFont(.caption, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -130,11 +197,12 @@ struct HouseholdAndThemeSettingsView: View {
                                         .opacity(0.85)
                                 }
                             }
-                            .font(.caption.weight(.bold))
+                            .themeFont(.pillLabel, in: theme)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 7)
                             .background(
-                                Capsule().fill(isCurrent ? theme.accentPrimary : theme.canvasSecondary)
+                                RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                    .fill(isCurrent ? theme.accentPrimary : theme.canvasSecondary)
                             )
                             .foregroundStyle(isCurrent ? theme.onAccentPrimary : theme.primaryInk)
                         }
@@ -152,7 +220,7 @@ struct HouseholdAndThemeSettingsView: View {
                     Text("Partner iCloud Sharing, Names & Home Setup…")
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.subheadline.weight(.heavy))
+                .themeFont(.subheadlineStrong, in: theme)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
             }
@@ -166,17 +234,17 @@ struct HouseholdAndThemeSettingsView: View {
 
     private var quietAndLayoutSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("QUIET / MINIMAL VIEW & LAYOUT")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("QUIET / MINIMAL VIEW & LAYOUT"))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             Toggle(isOn: $prefs.quietModeEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Quiet / Minimal Screen Mode")
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.subheadlineStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                     Text("Hides extra meters, filters, and stats into a calm checklist. Also toggleable anytime via the **Quiet** button in the top-right header.")
-                        .font(.caption2)
+                        .themeFont(.caption, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -217,12 +285,12 @@ struct HouseholdAndThemeSettingsView: View {
             Toggle(isOn: $prefs.bionicReadingEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Bold Word Starts (Faster Scanning)")
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.subheadlineStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
                     SalientText(
                         "Highlights the beginning of words to guide your eyes smoothly",
                         bionicEnabled: prefs.bionicReadingEnabled,
-                        font: .caption2,
+                        style: .caption,
                         color: theme.secondaryInk
                     )
                 }
@@ -231,7 +299,7 @@ struct HouseholdAndThemeSettingsView: View {
 
             Toggle(isOn: $prefs.hapticsEnabled) {
                 Text("Tactile Haptic Feedback")
-                    .font(.subheadline.weight(.bold))
+                    .themeFont(.subheadlineStrong, in: theme)
                     .foregroundStyle(theme.primaryInk)
             }
             .tint(theme.accentPrimary)
@@ -245,12 +313,12 @@ struct HouseholdAndThemeSettingsView: View {
     private var themeStudioGallerySection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("COLOR THEMES & CUSTOMIZATION")
-                    .font(.caption.weight(.heavy))
+                Text(theme.hudTag("COLOR THEMES & CUSTOMIZATION"))
+                    .themeFont(.microTag, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                 Spacer()
                 Text("\(ThemePreset.allCases.count) Themes")
-                    .font(.caption2.weight(.bold))
+                    .themeFont(.captionStrong, in: theme)
                     .foregroundStyle(theme.accentPrimary)
             }
 
@@ -267,8 +335,8 @@ struct HouseholdAndThemeSettingsView: View {
                     #endif
                 }
 
-                Text("Tap any theme to apply it, or tap **Customize** on any row to tweak its background, card, text, and accent colors.")
-                    .font(.caption2)
+                Text("Tap any theme to apply it, or tap the palette button on any row to tweak its background, card, text, and accent colors.")
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -286,7 +354,7 @@ struct HouseholdAndThemeSettingsView: View {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.bold))
                 }
-                .font(.caption.weight(.heavy))
+                .themeFont(.captionStrong, in: theme)
                 .padding(.horizontal, 13)
                 .padding(.vertical, 11)
                 .background(
@@ -300,8 +368,7 @@ struct HouseholdAndThemeSettingsView: View {
             ForEach(ThemeFamily.allCases) { family in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(family.sectionHeader)
-                        .font(.system(size: 10.5, weight: .heavy, design: theme.fontDesign))
-                        .tracking(0.8)
+                        .themeFont(.microTag, in: theme)
                         .foregroundStyle(theme.accentPrimary)
                         .padding(.top, 6)
 
@@ -357,16 +424,16 @@ struct HouseholdAndThemeSettingsView: View {
 
                             if hasCustomColors {
                                 Text("CUSTOMIZED")
-                                    .font(.system(size: 8, weight: .black))
+                                    .themeFont(.microTag, in: theme)
                                     .foregroundStyle(theme.onAccentSecondary)
-                                    .padding(.horizontal, 5)
+                                    .padding(.horizontal, 5.5)
                                     .padding(.vertical, 2)
                                     .background(Capsule().fill(theme.accentSecondary))
                             }
                         }
 
                         Text(preset.subtitle)
-                            .font(.caption2)
+                            .themeFont(.caption, in: theme)
                             .foregroundStyle(theme.secondaryInk)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
@@ -393,7 +460,7 @@ struct HouseholdAndThemeSettingsView: View {
                     Image(systemName: "paintpalette")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(theme.primaryInk)
-                        .frame(width: 30, height: 28)
+                        .frame(width: 34, height: 32)
                         .background(
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .fill(theme.cardSurface)
@@ -507,8 +574,8 @@ struct HouseholdAndThemeSettingsView: View {
 
     private var iconFlavorAndAppIconSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("ICON PACKS & APP ICON")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("ICON PACKS & APP ICON"))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             Text("Choose how chore icons render across your rooms. **Match Theme** automatically uses sleek Omarchy geometric vector glyphs on Omarchy themes, fine architectural lines on Quiet themes, and duotone glass medallions elsewhere.")
@@ -533,10 +600,10 @@ struct HouseholdAndThemeSettingsView: View {
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(stylePref.title)
-                                    .font(.subheadline.weight(.bold))
+                                    .themeFont(.subheadlineStrong, in: theme)
                                     .foregroundStyle(theme.primaryInk)
                                 Text(stylePref.subtitle)
-                                    .font(.caption2)
+                                    .themeFont(.caption, in: theme)
                                     .foregroundStyle(theme.secondaryInk)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -548,7 +615,7 @@ struct HouseholdAndThemeSettingsView: View {
                         }
                         .padding(10)
                         .background(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 11, style: .continuous)
                                 .fill(active ? theme.accentPrimary.opacity(0.14) : theme.canvasSecondary)
                         )
                     }
@@ -562,12 +629,12 @@ struct HouseholdAndThemeSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Home Screen App Icon")
-                        .font(.caption.weight(.bold))
+                        .themeFont(.captionStrong, in: theme)
                         .foregroundStyle(theme.primaryInk)
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(appIconChoices, id: \.label) { option in
+                        HStack(spacing: 12) {
+                            ForEach(appIconChoices) { option in
                                 let isChosen = currentAlternateIconName == option.iconName
                                 Button {
                                     HapticsEngine.shared.playMechanicalTap()
@@ -580,33 +647,17 @@ struct HouseholdAndThemeSettingsView: View {
                                     }
                                 } label: {
                                     VStack(spacing: 6) {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(Color(hex: option.previewBg))
-                                            .frame(width: 52, height: 52)
-                                            .overlay {
-                                                StylizedVectorGlyphView(
-                                                    glyphKey: option.iconName == nil ? "spark" : (option.iconName == "AppIconQuietLinen" ? "plant" : "prism"),
-                                                    primaryColor: Color(hex: option.previewAccent),
-                                                    glyphSize: 28
-                                                )
-                                            }
-                                            .overlay {
-                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .strokeBorder(
-                                                        isChosen ? theme.accentPrimary : theme.borderInk,
-                                                        lineWidth: isChosen ? 2.4 : 1.0
-                                                    )
-                                            }
+                                        appIconMiniPreview(for: option, isChosen: isChosen)
 
                                         Text(option.label)
-                                            .font(.caption2.weight(isChosen ? .heavy : .semibold))
+                                            .themeFont(.captionStrong, in: theme)
                                             .foregroundStyle(isChosen ? theme.accentPrimary : theme.secondaryInk)
                                     }
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -614,6 +665,56 @@ struct HouseholdAndThemeSettingsView: View {
         }
         .padding(15)
         .adhousedCard()
+    }
+
+    private func appIconMiniPreview(for option: AppIconChoiceItem, isChosen: Bool) -> some View {
+        let borderGrad = LinearGradient(
+            colors: option.borderColors.map { Color(hex: $0) },
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        return ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(hex: option.previewBg))
+                .frame(width: 60, height: 60)
+
+            VStack(spacing: 4) {
+                // Mini top status dots + roof chevron
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 15, weight: .black))
+                    .foregroundStyle(borderGrad)
+
+                // Mini Omarchy ● ❯ ◆ tri-emblem row
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(Color(hex: option.bandColors[0]))
+                        .frame(width: 11, height: 11)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundStyle(Color(hex: option.bandColors[1]))
+                    Rectangle()
+                        .fill(Color(hex: option.bandColors[2]))
+                        .frame(width: 8.5, height: 8.5)
+                        .rotationEffect(.degrees(45))
+                }
+
+                // Mini 4-bar freshness battery strip
+                HStack(spacing: 2) {
+                    ForEach(0..<4, id: \.self) { idx in
+                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                            .fill(Color(hex: option.bandColors[min(idx, option.bandColors.count - 1)]))
+                            .frame(width: 8, height: 3)
+                    }
+                }
+            }
+
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    isChosen ? AnyShapeStyle(theme.accentPrimary) : AnyShapeStyle(borderGrad),
+                    lineWidth: isChosen ? 2.8 : 1.8
+                )
+                .frame(width: 60, height: 60)
+        }
     }
 
     // MARK: - 5. Vacation & Break Mode
@@ -624,14 +725,14 @@ struct HouseholdAndThemeSettingsView: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("VACATION & BREAK MODE")
-                    .font(.caption.weight(.heavy))
+                Text(theme.hudTag("VACATION & BREAK MODE"))
+                    .themeFont(.microTag, in: theme)
                     .foregroundStyle(theme.warmingColor)
                 Spacer()
                 if activeBreak != nil {
                     Text("ACTIVE")
-                        .font(.system(size: 9, weight: .black, design: theme.fontDesign))
-                        .foregroundStyle(Color(hex: "#111216"))
+                        .themeFont(.microTag, in: theme)
+                        .foregroundStyle(theme.onWarming)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(Capsule().fill(theme.warmingColor))
@@ -640,17 +741,17 @@ struct HouseholdAndThemeSettingsView: View {
 
             if let brk = activeBreak {
                 Text("**\(brk.title)** is active (\(brk.formattedRangeSummary())). All chores and reminders are paused.")
-                    .font(.caption)
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.primaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let upcoming = upcomingBreak {
                 Text("Scheduled **\(upcoming.title)**: \(upcoming.formattedRangeSummary())")
-                    .font(.caption)
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.primaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Going away for the weekend or on vacation? Set a start & end date and time to pause all chores and notifications.")
-                    .font(.caption)
+                    .themeFont(.caption, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -658,23 +759,20 @@ struct HouseholdAndThemeSettingsView: View {
             HStack(spacing: 10) {
                 Button {
                     HapticsEngine.shared.playMechanicalTap()
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        session.presentingVacationBreakSheet = true
-                    }
+                    showingVacationBreakSheet = true
                 } label: {
                     Label(
                         activeBreak != nil ? "Edit Break Dates" : "Set Vacation / Break Dates…",
                         systemImage: "calendar.badge.clock"
                     )
-                    .font(.subheadline.weight(.bold))
+                    .themeFont(.subheadlineStrong, in: theme)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 11)
                 }
                 .buttonStyle(
                     TactileActionButtonStyle(
                         fill: theme.warmingColor,
-                        foreground: Color(hex: "#111216")
+                        foreground: theme.onWarming
                     )
                 )
 
@@ -684,16 +782,105 @@ struct HouseholdAndThemeSettingsView: View {
                         try? TaskActionService.clearAwayPause(in: modelContext)
                     } label: {
                         Text("I'm Back")
-                            .font(.subheadline.weight(.heavy))
+                            .themeFont(.subheadlineStrong, in: theme)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
                     }
-                    .buttonStyle(TactileActionButtonStyle(fill: theme.freshColor, foreground: .white))
+                    .buttonStyle(TactileActionButtonStyle(fill: theme.freshColor, foreground: theme.onFresh))
                 }
             }
         }
         .padding(15)
         .adhousedCard(highlightTint: activeBreak != nil ? theme.warmingColor : nil)
+    }
+
+    // MARK: - 5B. Weekly "When Able" Summary Ping
+
+    private var openChoresDigestSection: some View {
+        let enabledBinding = Binding<Bool>(
+            get: { prefs.openChoresDigestConfig.isEnabled },
+            set: { newValue in
+                var copy = prefs.openChoresDigestConfig
+                copy.isEnabled = newValue
+                prefs.openChoresDigestConfig = copy
+                session.refreshWidgetsAndReminders(in: modelContext)
+                HouseholdCloudSyncService.shared.pushChangesIfConnected(in: modelContext)
+            }
+        )
+        let hourBinding = Binding<Int>(
+            get: { prefs.openChoresDigestConfig.hour },
+            set: { newHour in
+                var copy = prefs.openChoresDigestConfig
+                copy.hour = newHour
+                prefs.openChoresDigestConfig = copy
+                session.refreshWidgetsAndReminders(in: modelContext)
+                HouseholdCloudSyncService.shared.pushChangesIfConnected(in: modelContext)
+            }
+        )
+        let symbols = Calendar.current.shortWeekdaySymbols
+        let activeDays = Set(prefs.openChoresDigestConfig.weekdays)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(theme.hudTag("WHEN ABLE · WEEKLY SUMMARY PING"))
+                .themeFont(.microTag, in: theme)
+                .foregroundStyle(theme.accentSecondary)
+
+            Toggle(isOn: enabledBinding) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("'X Chores Open This Week' Summary Ping")
+                        .themeFont(.subheadlineStrong, in: theme)
+                        .foregroundStyle(theme.primaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("A calm check-in for 'When Able' tasks — never nags per chore. Turn off for a completely silent open pool.")
+                        .themeFont(.caption, in: theme)
+                        .foregroundStyle(theme.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(theme.accentSecondary)
+
+            if prefs.openChoresDigestConfig.isEnabled {
+                Text("Summary ping days (\(prefs.openChoresDigestConfig.summaryText)):")
+                    .themeFont(.captionStrong, in: theme)
+                    .foregroundStyle(theme.primaryInk)
+
+                HStack(spacing: 6) {
+                    ForEach(1...7, id: \.self) { day in
+                        let isSelected = activeDays.contains(day)
+                        Button {
+                            HapticsEngine.shared.playMechanicalTap()
+                            var nextDays = activeDays
+                            if isSelected && nextDays.count > 1 {
+                                nextDays.remove(day)
+                            } else {
+                                nextDays.insert(day)
+                            }
+                            var copy = prefs.openChoresDigestConfig
+                            copy.weekdays = nextDays.sorted()
+                            prefs.openChoresDigestConfig = copy
+                            session.refreshWidgetsAndReminders(in: modelContext)
+                            HouseholdCloudSyncService.shared.pushChangesIfConnected(in: modelContext)
+                        } label: {
+                            Text(String(symbols[day - 1].prefix(2)))
+                                .themeFont(.captionStrong, in: theme)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8.5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 6 : 9, style: .continuous)
+                                        .fill(isSelected ? theme.accentSecondary : theme.canvasSecondary)
+                                )
+                                .foregroundStyle(isSelected ? theme.onAccentSecondary : theme.primaryInk)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Stepper("Ping Time: **\(hourBinding.wrappedValue):00**", value: hourBinding, in: 8...22)
+                    .themeFont(.body, in: theme)
+            }
+        }
+        .padding(15)
+        .adhousedCard()
     }
 
     // MARK: - 6. Daytime Reminder Hours & Test Alert
@@ -718,26 +905,26 @@ struct HouseholdAndThemeSettingsView: View {
         )
 
         return VStack(alignment: .leading, spacing: 12) {
-            Text("DAYTIME REMINDER HOURS")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("DAYTIME REMINDER HOURS"))
+                .themeFont(.microTag, in: theme)
                 .foregroundStyle(theme.secondaryInk)
 
             Text("Reminders only alert you during your daytime hours — never overnight.")
-                .font(.caption2)
+                .themeFont(.caption, in: theme)
                 .foregroundStyle(theme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
 
             Stepper("Start Reminders At: **\(startHourBinding.wrappedValue):00**", value: startHourBinding, in: 5...12)
-                .font(.subheadline)
+                .themeFont(.body, in: theme)
             Stepper("Quiet Overnight After: **\(endHourBinding.wrappedValue):00**", value: endHourBinding, in: 18...23)
-                .font(.subheadline)
+                .themeFont(.body, in: theme)
 
             HStack(spacing: 8) {
                 Label("\(NagBudgetScheduler.shared.scheduledSlotCount) reminders scheduled", systemImage: "bell.fill")
                 Spacer()
                 Label("\(ReminderCoordinator.shared.activeLiveActivityCount) pinned on Lock Screen", systemImage: "platter.filled.top.iphone")
             }
-            .font(.caption.weight(.bold))
+            .themeFont(.captionStrong, in: theme)
             .foregroundStyle(theme.accentPrimary)
 
             Button {
@@ -753,11 +940,11 @@ struct HouseholdAndThemeSettingsView: View {
                     Image(systemName: "bell.badge.fill")
                     Text("Send 3-Second Test Notification")
                 }
-                .font(.subheadline.weight(.bold))
+                .themeFont(.subheadlineStrong, in: theme)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
             }
-            .buttonStyle(TactileActionButtonStyle(fill: theme.dueNowColor, foreground: .white))
+            .buttonStyle(TactileActionButtonStyle(fill: theme.dueNowColor, foreground: theme.onDueNow))
         }
         .padding(15)
         .adhousedCard()

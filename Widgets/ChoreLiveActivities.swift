@@ -7,13 +7,29 @@ import ADHOUSEDCore
 import AlarmKit
 #endif
 
+private func resolveLiveActivityTheme(presetRaw: String) -> ADHOUSEDThemeTokens {
+    ADHOUSEDFontRegistry.registerFontsIfNeeded()
+    let prefs = ADHOUSEDPreferences.shared
+    prefs.reloadFromSharedDefaults()
+    let preset = ThemePreset(rawValue: presetRaw) ?? prefs.themePreset
+    let scheme = ADHOUSEDThemeTokens.effectiveColorScheme(
+        preset: preset,
+        preference: prefs.colorSchemePreference,
+        systemColorScheme: .dark
+    )
+    return ADHOUSEDThemeTokens.resolve(
+        preset: preset,
+        colorScheme: scheme,
+        overrides: prefs.colorOverrides(for: preset)
+    )
+}
+
 // MARK: - 1. Sticky Lock Screen Persistent Reminder Live Activity
 
 struct ChoreNagLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ChoreNagActivityAttributes.self) { context in
-            let preset = ThemePreset(rawValue: context.state.themePresetRaw) ?? .quietSanctuary
-            let theme = ADHOUSEDThemeTokens.resolve(preset: preset, colorScheme: .dark)
+            let theme = resolveLiveActivityTheme(presetRaw: context.state.themePresetRaw)
             let safeSym = ChoreIconCatalog.fallbackSystemSymbol(for: context.attributes.iconSymbol)
 
             VStack(alignment: .leading, spacing: 10) {
@@ -24,30 +40,33 @@ struct ChoreNagLiveActivityWidget: Widget {
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
-                            Text(context.attributes.roomTitle.uppercased())
-                                .font(.system(size: 10, weight: .black))
+                            Text(theme.hudTag(context.attributes.roomTitle.uppercased()))
+                                .font(.system(size: 10, weight: .black, design: theme.fontDesign))
                                 .foregroundStyle(theme.dueNowColor)
                             if let emoji = context.state.responsibleMemberEmoji,
                                let name = context.state.responsibleMemberName {
                                 Text("· \(emoji) \(name)'s Turn")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.8))
+                                    .font(.system(size: 10, weight: .bold, design: theme.fontDesign))
+                                    .foregroundStyle(theme.secondaryInk)
                             }
                         }
                         Text(context.attributes.taskTitle)
-                            .font(.headline.weight(.heavy))
-                            .foregroundStyle(.white)
+                            .themeFont(.cardTitle, in: theme)
+                            .foregroundStyle(theme.primaryInk)
                             .lineLimit(2)
                     }
 
                     Spacer()
 
                     Text("~\(context.attributes.estimatedMinutes)m")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .themeFont(.chip, in: theme)
+                        .foregroundStyle(theme.primaryInk)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(.white.opacity(0.14)))
+                        .background(
+                            RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                .fill(theme.cardSurface)
+                        )
                 }
 
                 HStack(spacing: 8) {
@@ -56,10 +75,10 @@ struct ChoreNagLiveActivityWidget: Widget {
                             Image(systemName: "checkmark.circle.fill")
                             Text("Mark Done")
                         }
-                        .font(.subheadline.weight(.heavy))
+                        .themeFont(.bodyStrong, in: theme)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
-                        .background(RoundedRectangle(cornerRadius: theme.pillCornerRadius).fill(theme.accentPrimary))
+                        .background(RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous).fill(theme.accentPrimary))
                         .foregroundStyle(theme.onAccentPrimary)
                     }
                     .buttonStyle(.plain)
@@ -69,41 +88,43 @@ struct ChoreNagLiveActivityWidget: Widget {
                             Image(systemName: "pause.fill")
                             Text(context.state.isPaused ? "Paused" : "Pause 1h")
                         }
-                        .font(.caption.weight(.heavy))
+                        .themeFont(.chip, in: theme)
                         .padding(.horizontal, 13)
                         .padding(.vertical, 9)
-                        .background(RoundedRectangle(cornerRadius: 11).fill(.white.opacity(0.16)))
-                        .foregroundStyle(.white)
+                        .background(RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous).fill(theme.cardSurface))
+                        .foregroundStyle(theme.primaryInk)
                     }
                     .buttonStyle(.plain)
 
                     Button(intent: PauseTaskRemindersIntent(taskIDString: "", pauseMinutes: 180)) {
                         Text("Away 3h")
-                            .font(.caption.weight(.bold))
+                            .themeFont(.chip, in: theme)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 9)
-                            .background(RoundedRectangle(cornerRadius: 11).fill(.white.opacity(0.12)))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .background(RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous).fill(theme.cardSurface))
+                            .foregroundStyle(theme.secondaryInk)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(14)
-            .activityBackgroundTint(Color(hex: "#151210"))
-            .activitySystemActionForegroundColor(.white)
+            .fontDesign(theme.fontDesign)
+            .activityBackgroundTint(theme.canvasBackground)
+            .activitySystemActionForegroundColor(theme.primaryInk)
 
         } dynamicIsland: { context in
+            let theme = resolveLiveActivityTheme(presetRaw: context.state.themePresetRaw)
             let safeSym = ChoreIconCatalog.fallbackSystemSymbol(for: context.attributes.iconSymbol)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: safeSym)
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(theme.dueNowColor)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Text(ChoreTask.humanIntervalText(forMinutes: context.state.nagIntervalMinutes))
                         .font(.caption.weight(.heavy))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(theme.dueNowColor)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     Text(context.attributes.taskTitle)
@@ -125,14 +146,14 @@ struct ChoreNagLiveActivityWidget: Widget {
                 }
             } compactLeading: {
                 Image(systemName: safeSym)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(theme.dueNowColor)
             } compactTrailing: {
                 Text("~\(context.attributes.estimatedMinutes)m")
                     .font(.caption2.weight(.black))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(theme.dueNowColor)
             } minimal: {
                 Image(systemName: safeSym)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(theme.dueNowColor)
             }
         }
     }
@@ -143,22 +164,24 @@ struct ChoreNagLiveActivityWidget: Widget {
 struct SprintTimerLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SprintTimerActivityAttributes.self) { context in
+            let theme = resolveLiveActivityTheme(presetRaw: context.state.themePresetRaw)
+
             HStack(spacing: 14) {
                 Image(systemName: "timer")
                     .font(.title2.weight(.bold))
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(theme.warmingColor)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("FOCUS TIMER")
-                        .font(.system(size: 10, weight: .black))
-                        .foregroundStyle(.yellow)
+                    Text(theme.hudTag("FOCUS TIMER"))
+                        .font(.system(size: 10, weight: .black, design: theme.fontDesign))
+                        .foregroundStyle(theme.warmingColor)
                     Text(context.attributes.taskTitle)
-                        .font(.subheadline.weight(.heavy))
-                        .foregroundStyle(.white)
+                        .themeFont(.bodyStrong, in: theme)
+                        .foregroundStyle(theme.primaryInk)
                         .lineLimit(2)
                     Text(timerInterval: context.state.startDate...context.state.targetEndDate, countsDown: true)
-                        .font(.title3.weight(.black).monospacedDigit())
-                        .foregroundStyle(.white)
+                        .font(.system(.title3, design: theme.fontDesign).weight(.black).monospacedDigit())
+                        .foregroundStyle(theme.primaryInk)
                 }
 
                 Spacer()
@@ -168,28 +191,40 @@ struct SprintTimerLiveActivityWidget: Widget {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.headline.weight(.bold))
                         Text("Done!")
-                            .font(.caption2.weight(.heavy))
+                            .themeFont(.caption, in: theme)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(.green))
-                    .foregroundStyle(.black)
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                            .fill(theme.freshColor)
+                    )
+                    .foregroundStyle(theme.onFresh)
                 }
                 .buttonStyle(.plain)
             }
             .padding(14)
-            .activityBackgroundTint(Color(hex: "#141418"))
+            .fontDesign(theme.fontDesign)
+            .activityBackgroundTint(theme.canvasBackground)
+            .activitySystemActionForegroundColor(theme.primaryInk)
 
         } dynamicIsland: { context in
-            DynamicIsland {
+            let theme = resolveLiveActivityTheme(presetRaw: context.state.themePresetRaw)
+
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: "timer")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(theme.warmingColor)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Text(timerInterval: context.state.startDate...context.state.targetEndDate, countsDown: true)
                         .font(.headline.monospacedDigit())
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(theme.warmingColor)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    Text(context.attributes.taskTitle)
+                        .font(.subheadline.weight(.heavy))
+                        .lineLimit(2)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Button(intent: CompleteTaskIntent(taskIDString: context.attributes.taskIDString, fromWidgetUndoable: false)) {
@@ -199,15 +234,15 @@ struct SprintTimerLiveActivityWidget: Widget {
                 }
             } compactLeading: {
                 Image(systemName: "timer")
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(theme.warmingColor)
             } compactTrailing: {
                 Text(timerInterval: context.state.startDate...context.state.targetEndDate, countsDown: true)
                     .font(.caption2.monospacedDigit())
                     .frame(width: 42)
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(theme.warmingColor)
             } minimal: {
                 Image(systemName: "timer")
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(theme.warmingColor)
             }
         }
     }

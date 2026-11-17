@@ -64,6 +64,11 @@ public struct StarterChoreTemplate: Identifiable, Codable, Hashable, Sendable {
                 return formatter[day - 1]
             }
             return "Every " + names.joined(separator: ", ")
+        case .flexibleWhenAble:
+            if intervalCount == 1 && intervalUnit == .weeks { return "When Able · Weekly" }
+            if intervalCount == 7 && intervalUnit == .days { return "When Able · Weekly" }
+            if intervalCount == 14 && intervalUnit == .days { return "When Able · Every 2w" }
+            return "When Able · Every \(intervalCount) \(intervalCount == 1 ? intervalUnit.singularLabel : intervalUnit.pluralLabel)"
         }
     }
 }

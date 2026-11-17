@@ -27,7 +27,7 @@ struct StarterCatalogOnboardingView: View {
     private let avatarChoices = ["🦊", "🦦", "🐝", "🐻", "🐙", "🦉", "🐢", "🦄"]
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             theme.canvasBackground.ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
@@ -42,27 +42,29 @@ struct StarterCatalogOnboardingView: View {
                     roomFilterPillsSection
                     catalogListSection
 
-                    Spacer(minLength: 100)
+                    Spacer(minLength: 24)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
             }
-
-            bottomAdoptBar
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomAdoptBar
+            }
         }
     }
 
     private var headerIntroSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(isInitialOnboarding ? "WELCOME TO ADHOUSED" : "CHORE CATALOG")
-                    .font(.caption.weight(.black))
+                Text(theme.hudTag(isInitialOnboarding ? "WELCOME TO ADHOUSED" : "CHORE CATALOG"))
+                    .themeFont(.hudLabel, in: theme)
                     .tracking(1.0)
                     .foregroundStyle(theme.accentPrimary)
                 Spacer()
                 if !isInitialOnboarding {
                     Button("Close") { dismiss() }
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.bodyStrong, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                 }
             }
@@ -76,7 +78,7 @@ struct StarterCatalogOnboardingView: View {
             )
 
             Text("Pre-filled with realistic schedules and quick time estimates. You can add custom chores or invite your partner via iCloud anytime.")
-                .font(.footnote)
+                .themeFont(.caption, in: theme)
                 .foregroundStyle(theme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -84,23 +86,22 @@ struct StarterCatalogOnboardingView: View {
 
     private var householdMembersSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("YOUR HOME & PEOPLE")
-                .font(.caption.weight(.heavy))
+            Text(theme.hudTag("YOUR HOME & PEOPLE"))
+                .themeFont(.hudLabel, in: theme)
                 .tracking(0.8)
                 .foregroundStyle(theme.secondaryInk)
 
             TextField("Home Name (e.g., Our Home)", text: $householdName)
-                .font(.headline.weight(.bold))
+                .themeFont(.cardTitle, in: theme)
                 .foregroundStyle(theme.primaryInk)
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(theme.canvasSecondary))
+                .adhousedInputField()
 
             FlowChipLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(Array(memberDrafts.enumerated()), id: \.offset) { idx, member in
                     HStack(spacing: 6) {
                         Text(member.emoji)
                         Text(member.name)
-                            .font(.subheadline.weight(.bold))
+                            .themeFont(.bodyStrong, in: theme)
                             .foregroundStyle(theme.primaryInk)
                         if memberDrafts.count > 1 {
                             Button {
@@ -109,21 +110,26 @@ struct StarterCatalogOnboardingView: View {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.caption)
                                     .foregroundStyle(theme.secondaryInk)
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(theme.canvasSecondary))
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                            .fill(theme.canvasSecondary)
+                    )
                 }
             }
 
             HStack(spacing: 8) {
                 TextField("Add partner or roommate…", text: $newMemberName)
-                    .font(.subheadline)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(theme.canvasSecondary))
+                    .themeFont(.body, in: theme)
+                    .foregroundStyle(theme.primaryInk)
+                    .adhousedInputField()
 
                 Button {
                     let trimmed = newMemberName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,7 +139,7 @@ struct StarterCatalogOnboardingView: View {
                     newMemberName = ""
                 } label: {
                     Text("Add")
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.bodyStrong, in: theme)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
                 }
@@ -144,7 +150,7 @@ struct StarterCatalogOnboardingView: View {
             if memberDrafts.count > 1 {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Default sharing style:")
-                        .font(.caption.weight(.bold))
+                        .themeFont(.chip, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                     Picker("Sharing", selection: $defaultMultiMemberMode) {
                         Text("Take Turns").tag(AssignmentMode.alternating)
@@ -166,7 +172,7 @@ struct StarterCatalogOnboardingView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Spread Out First Due Dates")
-                    .font(.subheadline.weight(.heavy))
+                    .themeFont(.bodyStrong, in: theme)
                     .foregroundStyle(theme.primaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(
@@ -174,7 +180,7 @@ struct StarterCatalogOnboardingView: View {
                         ? "Starts with only 2 chores due today and spreads the rest smoothly across the week."
                         : "Manual mode: choose Just Done, Due Soon, or Due Today on each chore below."
                 )
-                .font(.caption)
+                .themeFont(.caption, in: theme)
                 .foregroundStyle(theme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -195,7 +201,7 @@ struct StarterCatalogOnboardingView: View {
                     selectedRoomFilter = nil
                 } label: {
                     Text("All Rooms")
-                        .font(.caption.weight(.heavy))
+                        .themeFont(.chip, in: theme)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                 }
@@ -214,14 +220,14 @@ struct StarterCatalogOnboardingView: View {
                             Image(systemName: room.symbolName)
                             Text(room.shortTitle)
                         }
-                        .font(.caption.weight(.bold))
+                        .themeFont(.chip, in: theme)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                     }
                     .buttonStyle(
                         TactileActionButtonStyle(
                             fill: selectedRoomFilter == room ? theme.roomAccent(for: room) : theme.cardSurface,
-                            foreground: selectedRoomFilter == room ? .white : theme.primaryInk
+                            foreground: selectedRoomFilter == room ? theme.onRoomAccent(for: room) : theme.primaryInk
                         )
                     )
                 }
@@ -265,24 +271,25 @@ struct StarterCatalogOnboardingView: View {
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(tpl.title)
-                                    .font(.subheadline.weight(.bold))
+                                    .themeFont(.bodyStrong, in: theme)
                                     .foregroundStyle(theme.primaryInk)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Text("\(tpl.room.shortTitle) · \(tpl.cadenceTag) · ~\(tpl.estimatedMinutes) min · \(tpl.energyLevel.badgeText)")
-                                    .font(.caption2)
+                                    .themeFont(.caption, in: theme)
                                     .foregroundStyle(theme.secondaryInk)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer()
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
                     if isSelected && !autoStaggerEnabled {
                         FlowChipLayout(horizontalSpacing: 6, verticalSpacing: 6) {
                             Text("Start as:")
-                                .font(.caption2.weight(.bold))
+                                .themeFont(.caption, in: theme)
                                 .foregroundStyle(theme.secondaryInk)
                                 .padding(.vertical, 4)
                             ForEach([InitialFreshnessSeed.fresh, .dueSoon, .dueNow]) { seedOpt in
@@ -291,11 +298,12 @@ struct StarterCatalogOnboardingView: View {
                                     seedOverrides[tpl.id] = seedOpt
                                 } label: {
                                     Text(seedOpt.label)
-                                        .font(.caption2.weight(.heavy))
+                                        .themeFont(.chip, in: theme)
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 5)
                                         .background(
-                                            Capsule().fill(chosen ? theme.accentPrimary : theme.canvasSecondary)
+                                            RoundedRectangle(cornerRadius: theme.pillCornerRadius, style: .continuous)
+                                                .fill(chosen ? theme.accentPrimary : theme.canvasSecondary)
                                         )
                                         .foregroundStyle(chosen ? theme.onAccentPrimary : theme.primaryInk)
                                 }
@@ -312,33 +320,38 @@ struct StarterCatalogOnboardingView: View {
     }
 
     private var bottomAdoptBar: some View {
-        HStack {
-            Button {
-                HapticsEngine.shared.playCompletionCelebration()
-                commitStarterSelection()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
-                    Text(
-                        selectedIDs.isEmpty
-                            ? (isInitialOnboarding ? "Start with Clean Slate" : "Done")
-                            : (isInitialOnboarding ? "Start with \(selectedIDs.count) Chores" : "Add \(selectedIDs.count) Chores")
-                    )
+        VStack(spacing: 0) {
+            Divider()
+                .overlay(theme.borderInk)
+
+            HStack {
+                Button {
+                    HapticsEngine.shared.playCompletionCelebration()
+                    commitStarterSelection()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkles")
+                        Text(
+                            selectedIDs.isEmpty
+                                ? (isInitialOnboarding ? "Start with Clean Slate" : "Done")
+                                : (isInitialOnboarding ? "Start with \(selectedIDs.count) Chores" : "Add \(selectedIDs.count) Chores")
+                        )
+                    }
+                    .themeFont(.cardTitle, in: theme)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
                 }
-                .font(.headline.weight(.heavy))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-            }
-            .buttonStyle(
-                TactileActionButtonStyle(
-                    fill: theme.accentPrimary,
-                    foreground: theme.onAccentPrimary
+                .buttonStyle(
+                    TactileActionButtonStyle(
+                        fill: theme.accentPrimary,
+                        foreground: theme.onAccentPrimary
+                    )
                 )
-            )
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(theme.canvasBackground.opacity(0.96))
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(theme.canvasBackground.opacity(0.95))
     }
 
     private func commitStarterSelection() {
@@ -351,6 +364,12 @@ struct StarterCatalogOnboardingView: View {
         }
 
         if isInitialOnboarding {
+            let pendingPartner = newMemberName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !pendingPartner.isEmpty {
+                let emoji = avatarChoices[memberDrafts.count % avatarChoices.count]
+                memberDrafts.append((pendingPartner, emoji, "#D97736"))
+                newMemberName = ""
+            }
             _ = try? TaskActionService.bootstrapHousehold(
                 householdName: householdName,
                 memberSpecs: memberDrafts,

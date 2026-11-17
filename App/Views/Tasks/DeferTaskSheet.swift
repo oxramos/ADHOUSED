@@ -27,25 +27,25 @@ struct DeferTaskSheet: View {
             theme.canvasBackground.ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Label("MOVE TO TOMORROW", systemImage: "sunrise.fill")
-                            .font(.caption.weight(.heavy))
+                        Label(theme.hudTag("MOVE TO TOMORROW"), systemImage: "sunrise.fill")
+                            .themeFont(.microTag, in: theme)
                             .foregroundStyle(theme.warmingColor)
                         Spacer()
                         Button("Cancel") { dismiss() }
-                            .font(.subheadline.weight(.bold))
+                            .themeFont(.subheadlineStrong, in: theme)
                             .foregroundStyle(theme.secondaryInk)
                     }
 
                     SalientText(
                         "Move \"\(task.title)\" to Tomorrow Morning?",
-                        font: .title3.weight(.heavy),
+                        style: .sectionTitle,
                         color: theme.primaryInk
                     )
 
                     Text("Moving a chore to tomorrow pauses reminders for the rest of today and brings it back tomorrow morning.")
-                        .font(.caption)
+                        .themeFont(.caption, in: theme)
                         .foregroundStyle(theme.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -58,10 +58,10 @@ struct DeferTaskSheet: View {
                                 .font(.title2)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Or try just 2 minutes right now?")
-                                    .font(.subheadline.weight(.heavy))
+                                    .themeFont(.subheadlineStrong, in: theme)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Text("Even a quick 2-minute tidy counts — tap to start a 2m timer.")
-                                    .font(.caption2)
+                                    .themeFont(.caption, in: theme)
                                     .opacity(0.9)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -78,17 +78,18 @@ struct DeferTaskSheet: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Why tomorrow works better:")
-                            .font(.caption.weight(.bold))
+                            .themeFont(.captionStrong, in: theme)
                             .foregroundStyle(theme.secondaryInk)
 
                         ForEach(reasons, id: \.self) { reason in
                             let chosen = selectedReason == reason
                             Button {
+                                HapticsEngine.shared.playMechanicalTap()
                                 selectedReason = reason
                             } label: {
                                 HStack {
                                     Text(reason)
-                                        .font(.subheadline.weight(.semibold))
+                                        .themeFont(.bodyStrong, in: theme)
                                         .foregroundStyle(theme.primaryInk)
                                         .fixedSize(horizontal: false, vertical: true)
                                     Spacer()
@@ -97,9 +98,13 @@ struct DeferTaskSheet: View {
                                 }
                                 .padding(11)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 11, style: .continuous)
                                         .fill(chosen ? theme.warmingColor.opacity(0.16) : theme.cardSurface)
                                 )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 11, style: .continuous)
+                                        .strokeBorder(chosen ? theme.warmingColor.opacity(0.45) : theme.borderInk.opacity(0.65), lineWidth: 0.9)
+                                }
                             }
                             .buttonStyle(.plain)
                         }
@@ -116,11 +121,11 @@ struct DeferTaskSheet: View {
                                     .foregroundStyle(theme.warmingColor)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Going out of town or on a weekend trip?")
-                                        .font(.caption.weight(.heavy))
+                                        .themeFont(.captionStrong, in: theme)
                                         .foregroundStyle(theme.primaryInk)
                                         .fixedSize(horizontal: false, vertical: true)
                                     Text("Pause ALL chores & notifications from Date & Time → Date & Time")
-                                        .font(.caption2)
+                                        .themeFont(.caption, in: theme)
                                         .foregroundStyle(theme.secondaryInk)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -138,7 +143,7 @@ struct DeferTaskSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(isOn: $useCustomPauseDate) {
                             Text("Pause this chore until a specific Date & Time")
-                                .font(.caption.weight(.heavy))
+                                .themeFont(.captionStrong, in: theme)
                                 .foregroundStyle(theme.primaryInk)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -151,12 +156,16 @@ struct DeferTaskSheet: View {
                                 in: Date.now.addingTimeInterval(900)...,
                                 displayedComponents: [.date, .hourAndMinute]
                             )
-                            .font(.caption.weight(.bold))
+                            .themeFont(.captionStrong, in: theme)
                         }
                     }
                     .padding(12)
                     .adhousedCard(compact: true)
-
+                }
+                .padding(20)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack {
                     Button {
                         HapticsEngine.shared.playMechanicalTap()
                         if useCustomPauseDate {
@@ -175,23 +184,38 @@ struct DeferTaskSheet: View {
                         }
                         dismiss()
                     } label: {
-                        Text(
-                            useCustomPauseDate
-                                ? "Pause Chore Until \(customPauseUntil.formatted(date: .abbreviated, time: .shortened))"
-                                : "Move to Tomorrow Morning"
-                        )
-                        .font(.subheadline.weight(.heavy))
+                        HStack(spacing: 7) {
+                            Image(systemName: "sunrise.fill")
+                            Text(
+                                useCustomPauseDate
+                                    ? "Pause Until \(customPauseUntil.formatted(date: .abbreviated, time: .shortened))"
+                                    : "Move to Tomorrow Morning"
+                            )
+                        }
+                        .themeFont(.subheadlineStrong, in: theme)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .padding(.horizontal, 10)
                     }
-                    .buttonStyle(TactileActionButtonStyle(fill: theme.cardElevatedSurface, foreground: theme.primaryInk))
+                    .buttonStyle(TactileActionButtonStyle(fill: theme.warmingColor, foreground: theme.onWarming))
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.top, 9)
+                .padding(.bottom, 10)
+                .background {
+                    ZStack(alignment: .top) {
+                        theme.canvasBackground.opacity(0.95)
+                        Rectangle()
+                            .fill(theme.borderInk.opacity(0.65))
+                            .frame(height: 0.8)
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+                }
             }
         }
         .presentationDetents([.fraction(0.86), .large])
+        .presentationDragIndicator(.visible)
     }
 }

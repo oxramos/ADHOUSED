@@ -87,6 +87,7 @@ struct ThemeColorCustomizerSheet: View {
             }
             .environment(\.adhousedTheme, previewTokens)
             .fontDesign(previewTokens.fontDesign)
+            .preferredColorScheme(previewTokens.isDark ? .dark : .light)
             .navigationTitle("Customize \(preset.shortLabel)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -117,12 +118,12 @@ struct ThemeColorCustomizerSheet: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("LIVE PREVIEW · \(preset.title.uppercased())")
-                        .font(.system(size: 10.5, weight: .heavy, design: p.fontDesign))
+                    Text(p.hudTag("LIVE PREVIEW · \(preset.title.uppercased())"))
+                        .themeFont(.hudLabel, in: p)
                         .tracking(0.8)
                         .foregroundStyle(p.secondaryInk)
                     Text("Changes save automatically to this theme")
-                        .font(.caption2)
+                        .themeFont(.caption, in: p)
                         .foregroundStyle(p.secondaryInk)
                 }
                 Spacer()
@@ -132,10 +133,13 @@ struct ThemeColorCustomizerSheet: View {
                         prefs.selectThemePreset(preset)
                         persistDraft()
                     }
-                    .font(.caption.weight(.heavy))
+                    .themeFont(.chip, in: p)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 7)
-                    .background(Capsule().fill(p.accentPrimary))
+                    .background(
+                        RoundedRectangle(cornerRadius: p.pillCornerRadius, style: .continuous)
+                            .fill(p.accentPrimary)
+                    )
                     .foregroundStyle(p.onAccentPrimary)
                     .buttonStyle(.plain)
                 }
@@ -177,7 +181,7 @@ struct ThemeColorCustomizerSheet: View {
                         Image(systemName: "checkmark.circle.fill")
                         Text("Done")
                     }
-                    .font(.caption.weight(.heavy))
+                    .themeFont(.chip, in: p)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
                     .background(
@@ -188,27 +192,33 @@ struct ThemeColorCustomizerSheet: View {
 
                     HStack(spacing: 4) {
                         Circle().fill(p.freshColor).frame(width: 8, height: 8)
-                        Text("Done")
-                            .font(.caption2.weight(.bold))
+                        Text("Fresh")
+                            .themeFont(.caption, in: p)
                             .foregroundStyle(p.primaryInk)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(Capsule().fill(p.canvasSecondary))
+                    .background(
+                        RoundedRectangle(cornerRadius: p.pillCornerRadius, style: .continuous)
+                            .fill(p.canvasSecondary)
+                    )
 
                     HStack(spacing: 4) {
                         Circle().fill(p.dueNowColor).frame(width: 8, height: 8)
                         Text("Due Today")
-                            .font(.caption2.weight(.bold))
+                            .themeFont(.caption, in: p)
                             .foregroundStyle(p.primaryInk)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(Capsule().fill(p.canvasSecondary))
+                    .background(
+                        RoundedRectangle(cornerRadius: p.pillCornerRadius, style: .continuous)
+                            .fill(p.canvasSecondary)
+                    )
                 }
             }
             .padding(14)
-            .adhousedCard(highlightTint: p.accentPrimary)
+            .adhousedCard(highlightTint: p.accentPrimary, leadingStripe: p.dueNowColor)
         }
     }
 
@@ -216,8 +226,8 @@ struct ThemeColorCustomizerSheet: View {
 
     private var accentColorsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("ACCENT & BUTTON COLORS")
-                .font(.caption.weight(.heavy))
+            Text(previewTokens.hudTag("ACCENT & BUTTON COLORS"))
+                .themeFont(.hudLabel, in: previewTokens)
                 .foregroundStyle(previewTokens.secondaryInk)
 
             colorCustomizationRow(
@@ -284,8 +294,8 @@ struct ThemeColorCustomizerSheet: View {
 
     private var surfaceAndTextColorsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("BACKGROUND, CARDS & TEXT")
-                .font(.caption.weight(.heavy))
+            Text(previewTokens.hudTag("BACKGROUND, CARDS & TEXT"))
+                .themeFont(.hudLabel, in: previewTokens)
                 .foregroundStyle(previewTokens.secondaryInk)
 
             colorCustomizationRow(
@@ -368,8 +378,8 @@ struct ThemeColorCustomizerSheet: View {
 
     private var statusColorsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("CHORE STATUS COLORS")
-                .font(.caption.weight(.heavy))
+            Text(previewTokens.hudTag("CHORE STATUS COLORS"))
+                .themeFont(.hudLabel, in: previewTokens)
                 .foregroundStyle(previewTokens.secondaryInk)
 
             colorCustomizationRow(
@@ -412,13 +422,13 @@ struct ThemeColorCustomizerSheet: View {
 
     private var shapeFontAndIconCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("SHAPE, FONT & ICON FLAVOR")
-                .font(.caption.weight(.heavy))
+            Text(previewTokens.hudTag("SHAPE, FONT & ICON FLAVOR"))
+                .themeFont(.hudLabel, in: previewTokens)
                 .foregroundStyle(previewTokens.secondaryInk)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Card Corner Style")
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: previewTokens)
                     .foregroundStyle(previewTokens.primaryInk)
 
                 Picker("Corner Style", selection: $draft.cornerStyle) {
@@ -432,7 +442,7 @@ struct ThemeColorCustomizerSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Typography")
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: previewTokens)
                     .foregroundStyle(previewTokens.primaryInk)
 
                 Picker("Font Style", selection: $draft.fontStyle) {
@@ -446,7 +456,7 @@ struct ThemeColorCustomizerSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Header Display Lettering")
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: previewTokens)
                     .foregroundStyle(previewTokens.primaryInk)
 
                 Picker("Header Lettering", selection: $prefs.displayLetteringStyle) {
@@ -461,7 +471,7 @@ struct ThemeColorCustomizerSheet: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("App-Wide Chore Icon Style")
-                    .font(.caption.weight(.bold))
+                    .themeFont(.chip, in: previewTokens)
                     .foregroundStyle(previewTokens.primaryInk)
 
                 ForEach(IconStylePreference.allCases) { stylePref in
@@ -480,10 +490,10 @@ struct ThemeColorCustomizerSheet: View {
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(stylePref.title)
-                                    .font(.subheadline.weight(.bold))
+                                    .themeFont(.bodyStrong, in: previewTokens)
                                     .foregroundStyle(previewTokens.primaryInk)
                                 Text(stylePref.subtitle)
-                                    .font(.caption2)
+                                    .themeFont(.caption, in: previewTokens)
                                     .foregroundStyle(previewTokens.secondaryInk)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -495,7 +505,7 @@ struct ThemeColorCustomizerSheet: View {
                         }
                         .padding(10)
                         .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: previewTokens.isTerminalHUD ? 8 : 12, style: .continuous)
                                 .fill(active ? previewTokens.accentPrimary.opacity(0.14) : previewTokens.canvasSecondary)
                         )
                     }
@@ -526,11 +536,11 @@ struct ThemeColorCustomizerSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(.subheadline.weight(.bold))
+                        .themeFont(.bodyStrong, in: previewTokens)
                         .foregroundStyle(previewTokens.primaryInk)
                     if isCustomized {
                         Text("CUSTOM")
-                            .font(.system(size: 8.5, weight: .black))
+                            .font(.system(size: 8.5, weight: .black, design: previewTokens.fontDesign))
                             .foregroundStyle(previewTokens.onAccentPrimary)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
@@ -538,7 +548,7 @@ struct ThemeColorCustomizerSheet: View {
                     }
                 }
                 Text(subtitle)
-                    .font(.caption2)
+                    .themeFont(.caption, in: previewTokens)
                     .foregroundStyle(previewTokens.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -550,11 +560,14 @@ struct ThemeColorCustomizerSheet: View {
                     HapticsEngine.shared.playMechanicalTap()
                     onReset()
                 }
-                .font(.caption2.weight(.bold))
+                .themeFont(.caption, in: previewTokens)
                 .foregroundStyle(previewTokens.secondaryInk)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
-                .background(Capsule().fill(previewTokens.canvasSecondary))
+                .background(
+                    RoundedRectangle(cornerRadius: previewTokens.pillCornerRadius, style: .continuous)
+                        .fill(previewTokens.canvasSecondary)
+                )
                 .buttonStyle(.plain)
             }
 

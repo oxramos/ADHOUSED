@@ -2,15 +2,16 @@ import SwiftUI
 import SwiftData
 import UserNotifications
 import CloudKit
+import AppIntents
 import ADHOUSEDCore
 #if canImport(UIKit)
 import UIKit
 #endif
 
-@MainActor
-final class SharedContainerRegistry {
-    static let shared = SharedContainerRegistry()
-    var modelContainer: ModelContainer?
+struct ADHOUSEDAppIntentsPackage: AppIntentsPackage {
+    static var includedPackages: [any AppIntentsPackage.Type] {
+        [ADHOUSEDCoreIntentsPackage.self]
+    }
 }
 
 #if canImport(UIKit)
@@ -34,7 +35,7 @@ final class ADHOUSEDSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     private func acceptIncomingCloudShare(_ metadata: CKShare.Metadata) {
         Task { @MainActor in
-            guard let container = SharedContainerRegistry.shared.modelContainer else { return }
+            let container = SharedAppGroup.sharedModelContainer
             try? await HouseholdCloudSyncService.shared.acceptShareInvitation(
                 metadata: metadata,
                 in: container.mainContext
@@ -65,23 +66,24 @@ final class ADHOUSEDAppDelegate: NSObject, UIApplicationDelegate {
 
     func application(
         _ application: UIApplication,
-        didReceiveRemoteNotification userInfo: [AnyHashable: Any]
-    ) async -> UIBackgroundFetchResult {
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
         if CKNotification(fromRemoteNotificationDictionary: userInfo) != nil {
-            if let container = SharedContainerRegistry.shared.modelContainer {
+            Task { @MainActor in
+                let container = SharedAppGroup.sharedModelContainer
                 try? await HouseholdCloudSyncService.shared.syncWithCloud(in: container.mainContext)
                 await ReminderCoordinator.shared.reconcileAll(in: container.mainContext)
-                return .newData
+                completionHandler(.newData)
             }
+        } else {
+            completionHandler(.noData)
         }
-        return .noData
     }
 }
 #endif
 
 final class NotificationDelegateBridge: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
-    var modelContainer: ModelContainer?
-
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
@@ -94,7 +96,7 @@ final class NotificationDelegateBridge: NSObject, UNUserNotificationCenterDelega
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard let container = modelContainer else { return }
+        let container = SharedAppGroup.sharedModelContainer
         let context = container.mainContext
         let userInfo = response.notification.request.content.userInfo
         let taskIDStr = userInfo["taskID"] as? String ?? ""
@@ -108,17 +110,20 @@ final class NotificationDelegateBridge: NSObject, UNUserNotificationCenterDelega
                     enableWidgetUndoWindow: false,
                     in: context
                 )
+            } else {
+                await ReminderCoordinator.shared.reconcileAll(in: context)
             }
         case NagNotificationConstants.actionPause1Hour:
             if let uuid = UUID(uuidString: taskIDStr) {
                 try? TaskActionService.pauseReminders(scope: .singleTask(uuid), durationMinutes: 60, in: context)
+            } else {
+                await ReminderCoordinator.shared.reconcileAll(in: context)
             }
         case NagNotificationConstants.actionAway3Hours:
             try? TaskActionService.pauseReminders(scope: .entireHousehold, durationMinutes: 180, in: context)
         default:
-            break
+            await ReminderCoordinator.shared.reconcileAll(in: context)
         }
-        await ReminderCoordinator.shared.reconcileAll(in: context)
     }
 }
 
@@ -135,15 +140,7 @@ struct ADHOUSEDApp: App {
 
     init() {
         ADHOUSEDFontRegistry.registerFontsIfNeeded()
-        let resolvedContainer: ModelContainer
-        do {
-            resolvedContainer = try SharedAppGroup.makeModelContainer()
-        } catch {
-            resolvedContainer = try! SharedAppGroup.makeModelContainer(inMemory: true)
-        }
-        self.container = resolvedContainer
-        SharedContainerRegistry.shared.modelContainer = resolvedContainer
-        self.notificationBridge.modelContainer = resolvedContainer
+        self.container = SharedAppGroup.sharedModelContainer
         UNUserNotificationCenter.current().delegate = self.notificationBridge
         NagBudgetScheduler.shared.registerInteractiveCategories()
     }
@@ -169,8 +166,10 @@ struct ADHOUSEDApp: App {
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         prefs.reloadFromSharedDefaults()
+                        session.reconcileActiveSprintState(in: container.mainContext)
                         Task { @MainActor in
                             try? await HouseholdCloudSyncService.shared.syncWithCloud(in: container.mainContext)
+                            session.reconcileActiveSprintState(in: container.mainContext)
                             await ReminderCoordinator.shared.reconcileAll(in: container.mainContext)
                         }
                     }
