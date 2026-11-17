@@ -17,6 +17,7 @@ public struct StarterChoreTemplate: Identifiable, Codable, Hashable, Sendable {
     public var suggestedTier: ReminderIntensityTier
     public var recommendedByDefault: Bool
     public var isCustom: Bool
+    public var firstStep: String
 
     public init(
         id: String = "custom_\(UUID().uuidString)",
@@ -32,7 +33,8 @@ public struct StarterChoreTemplate: Identifiable, Codable, Hashable, Sendable {
         suggestedNagMinutes: Int = 60,
         suggestedTier: ReminderIntensityTier = .gentlePings,
         recommendedByDefault: Bool = false,
-        isCustom: Bool = false
+        isCustom: Bool = false,
+        firstStep: String = ""
     ) {
         self.id = id
         self.title = title
@@ -48,6 +50,26 @@ public struct StarterChoreTemplate: Identifiable, Codable, Hashable, Sendable {
         self.suggestedTier = suggestedTier
         self.recommendedByDefault = recommendedByDefault
         self.isCustom = isCustom
+        self.firstStep = firstStep
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        iconSymbol = try container.decode(String.self, forKey: .iconSymbol)
+        room = try container.decode(RoomCategory.self, forKey: .room)
+        scheduleMode = try container.decodeIfPresent(ScheduleMode.self, forKey: .scheduleMode) ?? .rollingFromLastDone
+        intervalUnit = try container.decodeIfPresent(IntervalUnit.self, forKey: .intervalUnit) ?? .days
+        intervalCount = try container.decodeIfPresent(Int.self, forKey: .intervalCount) ?? 7
+        fixedWeekdays = try container.decodeIfPresent([Int].self, forKey: .fixedWeekdays) ?? [3]
+        energyLevel = try container.decodeIfPresent(EnergyLevel.self, forKey: .energyLevel) ?? .lowSpoons
+        estimatedMinutes = try container.decodeIfPresent(Int.self, forKey: .estimatedMinutes) ?? 5
+        suggestedNagMinutes = try container.decodeIfPresent(Int.self, forKey: .suggestedNagMinutes) ?? 60
+        suggestedTier = try container.decodeIfPresent(ReminderIntensityTier.self, forKey: .suggestedTier) ?? .gentlePings
+        recommendedByDefault = try container.decodeIfPresent(Bool.self, forKey: .recommendedByDefault) ?? false
+        isCustom = try container.decodeIfPresent(Bool.self, forKey: .isCustom) ?? false
+        firstStep = try container.decodeIfPresent(String.self, forKey: .firstStep) ?? ""
     }
 
     public var cadenceTag: String {
@@ -92,7 +114,8 @@ public enum StarterCatalog {
             estimatedMinutes: 5,
             suggestedNagMinutes: 60,
             suggestedTier: .stickyLiveActivity,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Open the dishwasher door and put away just the top shelf"
         ),
         StarterChoreTemplate(
             id: "kitchen_counters",
@@ -105,7 +128,8 @@ public enum StarterCatalog {
             estimatedMinutes: 4,
             suggestedNagMinutes: 60,
             suggestedTier: .gentlePings,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Grab a damp cloth and spray near the kettle"
         ),
         StarterChoreTemplate(
             id: "kitchen_sink_scrub",
@@ -115,7 +139,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 7,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 4
+            estimatedMinutes: 4,
+            firstStep: "Rinse the sink basin and squirt a drop of dish soap"
         ),
         StarterChoreTemplate(
             id: "kitchen_fridge_toss",
@@ -126,7 +151,8 @@ public enum StarterCatalog {
             intervalCount: 7,
             energyLevel: .lowSpoons,
             estimatedMinutes: 5,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Open the fridge and pull out just the top shelf containers"
         ),
         StarterChoreTemplate(
             id: "kitchen_coffee_descale",
@@ -136,7 +162,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 30,
             energyLevel: .steady,
-            estimatedMinutes: 10
+            estimatedMinutes: 10,
+            firstStep: "Empty the water reservoir and rinse the basket"
         ),
         StarterChoreTemplate(
             id: "kitchen_water_bottles",
@@ -146,7 +173,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 3,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 3
+            estimatedMinutes: 3,
+            firstStep: "Gather bottles onto the counter by the sink"
         ),
         StarterChoreTemplate(
             id: "kitchen_groceries",
@@ -156,7 +184,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 7,
             energyLevel: .steady,
-            estimatedMinutes: 10
+            estimatedMinutes: 10,
+            firstStep: "Open your notes app and check milk, eggs, and coffee"
         ),
 
         // Bathroom
@@ -169,7 +198,8 @@ public enum StarterCatalog {
             intervalCount: 5,
             energyLevel: .lowSpoons,
             estimatedMinutes: 3,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Spray the mirror once and grab a microfiber cloth"
         ),
         StarterChoreTemplate(
             id: "bath_toilet",
@@ -180,7 +210,8 @@ public enum StarterCatalog {
             intervalCount: 7,
             energyLevel: .lowSpoons,
             estimatedMinutes: 4,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Squirt bowl cleaner under the rim and step away for 1 minute"
         ),
         StarterChoreTemplate(
             id: "bath_towels",
@@ -190,7 +221,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 5,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 2
+            estimatedMinutes: 2,
+            firstStep: "Pull down the used hand towel and drop it in the hamper"
         ),
         StarterChoreTemplate(
             id: "bath_shower_scrub",
@@ -200,7 +232,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 14,
             energyLevel: .deepClean,
-            estimatedMinutes: 15
+            estimatedMinutes: 15,
+            firstStep: "Put on music and spray the shower walls first"
         ),
         StarterChoreTemplate(
             id: "bath_mat_wash",
@@ -210,7 +243,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 14,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 3
+            estimatedMinutes: 3,
+            firstStep: "Pick up the bath mat and toss it straight into the washer"
         ),
 
         // Bedroom
@@ -225,7 +259,8 @@ public enum StarterCatalog {
             estimatedMinutes: 15,
             suggestedNagMinutes: 60,
             suggestedTier: .stickyLiveActivity,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Pull off just the pillowcases and fitted sheet corner"
         ),
         StarterChoreTemplate(
             id: "bed_nightstand",
@@ -236,7 +271,8 @@ public enum StarterCatalog {
             intervalCount: 3,
             energyLevel: .lowSpoons,
             estimatedMinutes: 2,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Pick up any mugs or glasses and carry them to the sink"
         ),
         StarterChoreTemplate(
             id: "bed_floordrobe",
@@ -246,7 +282,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 4,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 5
+            estimatedMinutes: 5,
+            firstStep: "Sort just 3 items into hamper vs. drawer"
         ),
         StarterChoreTemplate(
             id: "bed_air_room",
@@ -256,7 +293,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 2,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 2
+            estimatedMinutes: 2,
+            firstStep: "Unlatch one window and pull back the duvet"
         ),
 
         // Living Space
@@ -269,7 +307,8 @@ public enum StarterCatalog {
             intervalCount: 2,
             energyLevel: .lowSpoons,
             estimatedMinutes: 5,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Grab a basket or tray and gather stray remotes and cups"
         ),
         StarterChoreTemplate(
             id: "living_vacuum",
@@ -280,7 +319,8 @@ public enum StarterCatalog {
             intervalCount: 7,
             energyLevel: .steady,
             estimatedMinutes: 15,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Plug in the vacuum (or grab the cordless) and clear one path"
         ),
         StarterChoreTemplate(
             id: "living_mop",
@@ -290,7 +330,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 14,
             energyLevel: .deepClean,
-            estimatedMinutes: 20
+            estimatedMinutes: 20,
+            firstStep: "Fill the mop bucket or snap on a fresh pad"
         ),
         StarterChoreTemplate(
             id: "living_dust",
@@ -300,7 +341,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 21,
             energyLevel: .steady,
-            estimatedMinutes: 10
+            estimatedMinutes: 10,
+            firstStep: "Grab a duster and swipe the TV stand first"
         ),
         StarterChoreTemplate(
             id: "living_desk_reset",
@@ -310,7 +352,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 7,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 5
+            estimatedMinutes: 5,
+            firstStep: "Stack loose papers into one pile and clear your mouse pad"
         ),
 
         // Laundry & Linens
@@ -325,7 +368,8 @@ public enum StarterCatalog {
             estimatedMinutes: 10,
             suggestedNagMinutes: 60,
             suggestedTier: .stickyLiveActivity,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Carry the hamper to the machine and dump one load in"
         ),
         StarterChoreTemplate(
             id: "laundry_put_away",
@@ -335,7 +379,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 5,
             energyLevel: .steady,
-            estimatedMinutes: 10
+            estimatedMinutes: 10,
+            firstStep: "Put on a favorite show and dump the basket on the bed"
         ),
 
         // Pets & Plants
@@ -348,7 +393,8 @@ public enum StarterCatalog {
             intervalCount: 6,
             energyLevel: .lowSpoons,
             estimatedMinutes: 5,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Fill a watering can or glass at the kitchen sink"
         ),
         StarterChoreTemplate(
             id: "pets_water_bowls",
@@ -358,7 +404,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 2,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 3
+            estimatedMinutes: 3,
+            firstStep: "Pick up the water bowl and rinse it with warm soapy water"
         ),
         StarterChoreTemplate(
             id: "pets_litter",
@@ -370,7 +417,8 @@ public enum StarterCatalog {
             energyLevel: .lowSpoons,
             estimatedMinutes: 3,
             suggestedNagMinutes: 45,
-            suggestedTier: .stickyLiveActivity
+            suggestedTier: .stickyLiveActivity,
+            firstStep: "Grab a small bag and open it next to the box"
         ),
         StarterChoreTemplate(
             id: "pets_brush",
@@ -380,7 +428,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 10,
             energyLevel: .steady,
-            estimatedMinutes: 10
+            estimatedMinutes: 10,
+            firstStep: "Grab the brush and a treat to sit near your pet"
         ),
 
         // Entry & Trash
@@ -395,7 +444,8 @@ public enum StarterCatalog {
             estimatedMinutes: 4,
             suggestedNagMinutes: 60,
             suggestedTier: .stickyLiveActivity,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Pull the bag out and tie it — drop a fresh liner in right away"
         ),
         StarterChoreTemplate(
             id: "trash_curb_night",
@@ -408,7 +458,8 @@ public enum StarterCatalog {
             estimatedMinutes: 4,
             suggestedNagMinutes: 30,
             suggestedTier: .cutoffSystemAlarm,
-            recommendedByDefault: true
+            recommendedByDefault: true,
+            firstStep: "Slip on shoes by the door and wheel out the main bin first"
         ),
         StarterChoreTemplate(
             id: "entry_mail_sort",
@@ -418,7 +469,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 4,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 3
+            estimatedMinutes: 3,
+            firstStep: "Recycle any envelopes or flyers straight into the bin"
         ),
 
         // Whole Home & Life Activities
@@ -430,7 +482,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 7,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 4
+            estimatedMinutes: 4,
+            firstStep: "Pop open all 7 compartments on the counter"
         ),
         StarterChoreTemplate(
             id: "home_bills_admin",
@@ -440,7 +493,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 14,
             energyLevel: .steady,
-            estimatedMinutes: 10
+            estimatedMinutes: 10,
+            firstStep: "Open your banking or email app and scan the last 3 days"
         ),
         StarterChoreTemplate(
             id: "home_backpack_car",
@@ -450,7 +504,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 7,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 5
+            estimatedMinutes: 5,
+            firstStep: "Grab a small trash bag and empty receipts/wrappers first"
         ),
         StarterChoreTemplate(
             id: "home_air_filter",
@@ -460,7 +515,8 @@ public enum StarterCatalog {
             intervalUnit: .days,
             intervalCount: 30,
             energyLevel: .lowSpoons,
-            estimatedMinutes: 5
+            estimatedMinutes: 5,
+            firstStep: "Pop off the front grill and check the pre-filter"
         )
     ]
 

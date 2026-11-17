@@ -122,77 +122,139 @@ public extension ADHOUSEDThemeTokens {
         }
     }
 
+    func baseFontSize(for style: ThemeTextStyle) -> CGFloat {
+        let isMono = (fontDesign == .monospaced)
+        let hasJB = isMono && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.jetBrainsRegular)
+        switch style {
+        case .heroDisplay:
+            if usesOmarchyBlockLettering && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.omarchyDisplayPostScript) {
+                return 19.5
+            }
+            return hasJB ? 21 : (isMono ? 20.5 : 24)
+        case .sectionTitle:
+            return hasJB ? 15.5 : (isMono ? 15.5 : 18.5)
+        case .cardTitle:
+            return hasJB ? 14.2 : (isMono ? 14.0 : 16.2)
+        case .subheadlineStrong:
+            return hasJB ? 12.6 : (isMono ? 12.5 : 14.5)
+        case .bodyStrong:
+            return hasJB ? 12.6 : (isMono ? 12.5 : 14.5)
+        case .body:
+            return hasJB ? 12.5 : (isMono ? 12.4 : 14.5)
+        case .pillLabel:
+            return hasJB ? 11.2 : (isMono ? 11.0 : 12.5)
+        case .captionStrong:
+            return hasJB ? 11.0 : (isMono ? 10.8 : 12.0)
+        case .caption:
+            return hasJB ? 10.8 : (isMono ? 10.6 : 11.8)
+        case .microTag:
+            return hasJB ? 9.5 : (isMono ? 9.4 : 10.0)
+        }
+    }
+
+    func relativeTextStyle(for style: ThemeTextStyle) -> Font.TextStyle {
+        switch style {
+        case .heroDisplay: return .title2
+        case .sectionTitle: return .title3
+        case .cardTitle: return .headline
+        case .subheadlineStrong, .bodyStrong, .body: return .body
+        case .pillLabel, .captionStrong: return .subheadline
+        case .caption, .microTag: return .caption
+        }
+    }
+
+    static func dynamicScaleFactor(for size: DynamicTypeSize, style: ThemeTextStyle) -> CGFloat {
+        let maxCap: CGFloat = (style == .microTag || style == .pillLabel) ? 1.35 : 1.55
+        let factor: CGFloat
+        switch size {
+        case .xSmall: factor = 0.88
+        case .small: factor = 0.94
+        case .medium: factor = 0.97
+        case .large: factor = 1.0
+        case .xLarge: factor = 1.10
+        case .xxLarge: factor = 1.20
+        case .xxxLarge: factor = 1.32
+        case .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5:
+            factor = maxCap
+        @unknown default:
+            factor = 1.0
+        }
+        return min(maxCap, factor)
+    }
+
     /// Calibrated font resolver that normalizes character advance widths across
-    /// `JetBrains Mono` (`.monospaced`), `.rounded`, and `.default` so switching themes
-    /// never smooshes buttons or shifts card heights.
-    func font(_ style: ThemeTextStyle) -> Font {
+    /// `JetBrains Mono` (`.monospaced`), `.rounded`, and `.default` while supporting Dynamic Type.
+    func font(_ style: ThemeTextStyle, dynamicTypeSize: DynamicTypeSize = .large) -> Font {
         ADHOUSEDFontRegistry.registerFontsIfNeeded()
         let isMono = (fontDesign == .monospaced)
         let hasJB = isMono && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.jetBrainsRegular)
+        let base = baseFontSize(for: style)
+        let relative = relativeTextStyle(for: style)
+        let sysSize = base * Self.dynamicScaleFactor(for: dynamicTypeSize, style: style)
 
         switch style {
         case .heroDisplay:
             if usesOmarchyBlockLettering && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.omarchyDisplayPostScript) {
-                return .custom(ADHOUSEDFontRegistry.omarchyDisplayPostScript, size: 19.5)
+                return .custom(ADHOUSEDFontRegistry.omarchyDisplayPostScript, size: base, relativeTo: relative)
             }
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: 21)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 20.5 : 24, weight: .heavy, design: fontDesign)
+            return .system(size: sysSize, weight: .heavy, design: fontDesign)
 
         case .sectionTitle:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: 15.5)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 15.5 : 18.5, weight: .heavy, design: fontDesign)
+            return .system(size: sysSize, weight: .heavy, design: fontDesign)
 
         case .cardTitle:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: 14.2)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 14.0 : 16.2, weight: .bold, design: fontDesign)
+            return .system(size: sysSize, weight: .bold, design: fontDesign)
 
         case .subheadlineStrong:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: 12.6)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 12.5 : 14.5, weight: .bold, design: fontDesign)
+            return .system(size: sysSize, weight: .bold, design: fontDesign)
 
         case .bodyStrong:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsSemiBold, size: 12.6)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsSemiBold, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 12.5 : 14.5, weight: .semibold, design: fontDesign)
+            return .system(size: sysSize, weight: .semibold, design: fontDesign)
 
         case .body:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsRegular, size: 12.5)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsRegular, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 12.4 : 14.5, weight: .regular, design: fontDesign)
+            return .system(size: sysSize, weight: .regular, design: fontDesign)
 
         case .pillLabel:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: 11.2)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 11.0 : 12.5, weight: .bold, design: fontDesign)
+            return .system(size: sysSize, weight: .bold, design: fontDesign)
 
         case .captionStrong:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsSemiBold, size: 11.0)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsSemiBold, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 10.8 : 12.0, weight: .semibold, design: fontDesign)
+            return .system(size: sysSize, weight: .semibold, design: fontDesign)
 
         case .caption:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsRegular, size: 10.8)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsRegular, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 10.6 : 11.8, weight: .regular, design: fontDesign)
+            return .system(size: sysSize, weight: .regular, design: fontDesign)
 
         case .microTag:
             if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: 9.5)
+                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: base, relativeTo: relative)
             }
-            return .system(size: isMono ? 9.4 : 10.0, weight: .heavy, design: fontDesign)
+            return .system(size: sysSize, weight: .heavy, design: fontDesign)
         }
     }
 
@@ -255,11 +317,21 @@ public extension ADHOUSEDThemeTokens {
     }
 }
 
+private struct ScaledThemeFontModifier: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let style: ThemeTextStyle
+    let theme: ADHOUSEDThemeTokens
+
+    func body(content: Content) -> some View {
+        content
+            .font(theme.font(style, dynamicTypeSize: dynamicTypeSize))
+            .tracking(theme.tracking(for: style))
+    }
+}
+
 public extension View {
     func themeFont(_ style: ThemeTextStyle, in theme: ADHOUSEDThemeTokens) -> some View {
-        self
-            .font(theme.font(style))
-            .tracking(theme.tracking(for: style))
+        modifier(ScaledThemeFontModifier(style: style, theme: theme))
     }
 }
 

@@ -741,4 +741,458 @@ struct ADHOUSEDCoreTests {
         async let r3: Void = ReminderCoordinator.shared.reconcileAll(in: isolatedContext, now: now.addingTimeInterval(13))
         _ = await (r1, r2, r3)
     }
+
+    @Test("deferralCount resets on completion and restores cleanly on undo")
+    @MainActor
+    func deferralCountResetsAndRestores() throws {
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+        let household = Household(name: "Defer Test")
+        context.insert(household)
+
+        let task = ChoreTask(householdID: household.id, title: "Clean oven", room: .kitchen)
+        task.deferralCount = 4
+        context.insert(task)
+        try context.save()
+
+        let record = try TaskActionService.completeTask(
+            taskID: task.id,
+            byMemberID: nil,
+            enableWidgetUndoWindow: true,
+            in: context
+        )
+        #expect(record != nil)
+        #expect(task.deferralCount == 0)
+
+        let undone = try TaskActionService.undoLastCompletion(taskID: task.id, in: context)
+        #expect(undone == true)
+        #expect(task.deferralCount == 4)
+    }
+
+    @Test("DayPlanner pickOne and buildTodayPlan respect energy capacity, time budget, exclusions, and quiet nag filtering")
+    @MainActor
+    func dayPlannerScoringAndNagSilence() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 11, day: 17, hour: 10, minute: 0))!
+
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+        let household = Household(name: "Planner Home", awakeStartMinutes: 8 * 60 + 30, awakeEndMinutes: 21 * 60)
+        context.insert(household)
+
+        let quickTask = ChoreTask(
+            householdID: household.id,
+            title: "Wipe counter",
+            room: .kitchen,
+            energyLevel: .lowSpoons,
+            estimatedMinutes: 4,
+            remindersEnabled: true,
+            nagIntervalMinutes: 60
+        )
+        let heavyTask = ChoreTask(
+            householdID: household.id,
+            title: "Scrub entire shower",
+            room: .bathroom,
+            energyLevel: .deepClean,
+            estimatedMinutes: 25,
+            remindersEnabled: true,
+            nagIntervalMinutes: 60
+        )
+        let anotherEasyTask = ChoreTask(
+            householdID: household.id,
+            title: "Take out trash",
+            room: .entryAndTrash,
+            energyLevel: .lowSpoons,
+            estimatedMinutes: 3,
+            remindersEnabled: true,
+            nagIntervalMinutes: 60
+        )
+        context.insert(quickTask)
+        context.insert(heavyTask)
+        context.insert(anotherEasyTask)
+        try context.save()
+
+        let pairs = FreshnessCalculator.sortedByUrgency(tasks: [quickTask, heavyTask, anotherEasyTask], forMemberID: nil, now: morning, calendar: calendar)
+
+        // Low energy + 10m budget picks easy tasks, excludes deepClean heavyTask
+        let lowCap = DailyCapacity(energy: .low, minutesAvailable: 10, dayStart: calendar.startOfDay(for: morning))
+        let plan = DayPlanner.buildTodayPlan(from: pairs, capacity: lowCap, memberID: nil, now: morning)
+        #expect(plan.planIDSet.contains(quickTask.id))
+        #expect(plan.planIDSet.contains(anotherEasyTask.id))
+        #expect(!plan.planIDSet.contains(heavyTask.id))
+        #expect(plan.quietDeferredIDSet.contains(heavyTask.id))
+
+        // pickOne honors exclusions
+        let firstPick = DayPlanner.pickOne(from: pairs, excluding: [], capacity: lowCap, memberID: nil, now: morning)
+        #expect(firstPick != nil)
+        #expect(firstPick?.id != heavyTask.id)
+        let secondPick = DayPlanner.pickOne(from: pairs, excluding: [firstPick!.id], capacity: lowCap, memberID: nil, now: morning)
+        #expect(secondPick != nil)
+        #expect(secondPick?.id != firstPick?.id)
+
+        // NagSlotPlanner schedules no slots today for quietTodayTaskIDs
+        let slots = NagSlotPlanner.computeSlots(
+            tasks: [quickTask, heavyTask],
+            household: household,
+            activeMemberID: nil,
+            vacationBreaks: [],
+            quietTodayTaskIDs: plan.quietDeferredIDSet,
+            horizonHours: 24,
+            now: morning,
+            calendar: calendar
+        )
+        let endOfMorningDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: morning))!
+        let heavySlotsToday = slots.filter { $0.taskID == heavyTask.id && $0.fireDate < endOfMorningDay }
+        #expect(heavySlotsToday.isEmpty)
+        let quickSlotsToday = slots.filter { $0.taskID == quickTask.id && $0.fireDate < endOfMorningDay }
+        #expect(!quickSlotsToday.isEmpty)
+    }
+
+    @Test("Snooze presets resolve within awake window and Skip satisfies cycle without logging completion")
+    @MainActor
+    func snoozePresetsAndSkipOccurrence() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        // Wednesday 2026-11-18 at 11:00 AM
+        let wedMorning = calendar.date(from: DateComponents(year: 2026, month: 11, day: 18, hour: 11, minute: 0))!
+        let household = Household(name: "Snooze Home", awakeStartMinutes: 8 * 60 + 30, awakeEndMinutes: 21 * 60)
+
+        let twoHours = TaskActionService.resolveSnoozeDate(.inTwoHours, household: household, now: wedMorning, calendar: calendar)
+        #expect(Int(twoHours.timeIntervalSince(wedMorning)) == 7200)
+
+        let evening = TaskActionService.resolveSnoozeDate(.thisEvening, household: household, now: wedMorning, calendar: calendar)
+        #expect(calendar.component(.hour, from: evening) == 18)
+        #expect(calendar.isDate(evening, inSameDayAs: wedMorning))
+
+        let tomorrow = TaskActionService.resolveSnoozeDate(.tomorrowMorning, household: household, now: wedMorning, calendar: calendar)
+        #expect(calendar.component(.day, from: tomorrow) == 19)
+        #expect(calendar.component(.hour, from: tomorrow) == 8)
+        #expect(calendar.component(.minute, from: tomorrow) == 30)
+
+        let weekend = TaskActionService.resolveSnoozeDate(.thisWeekend, household: household, now: wedMorning, calendar: calendar)
+        #expect(calendar.component(.weekday, from: weekend) == 7) // Saturday
+
+        let nextWeek = TaskActionService.resolveSnoozeDate(.nextWeek, household: household, now: wedMorning, calendar: calendar)
+        #expect(calendar.component(.weekday, from: nextWeek) == 2) // Monday
+
+        // Skip current occurrence on a fixed Wednesday task
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+        context.insert(household)
+        let fixedTask = ChoreTask(
+            householdID: household.id,
+            title: "Roll bins out",
+            room: .entryAndTrash,
+            scheduleMode: .fixedCalendar,
+            fixedRuleKind: .weeklyDays,
+            fixedWeekdays: [4], // Wednesday
+            lastCompletedAt: wedMorning.addingTimeInterval(-7 * 86_400),
+            createdAt: wedMorning.addingTimeInterval(-14 * 86_400)
+        )
+        context.insert(fixedTask)
+        try context.save()
+
+        let beforeSnap = FreshnessCalculator.snapshot(for: fixedTask, now: wedMorning, calendar: calendar)
+        #expect(beforeSnap.isActionableToday == true)
+
+        try TaskActionService.skipCurrentOccurrence(taskID: fixedTask.id, in: context, now: wedMorning)
+        #expect(fixedTask.totalCompletionsCount == 0)
+        #expect(fixedTask.lastCompletedAt == wedMorning.addingTimeInterval(-7 * 86_400))
+
+        let afterSnap = FreshnessCalculator.snapshot(for: fixedTask, now: wedMorning, calendar: calendar)
+        #expect(afterSnap.isActionableToday == false)
+        #expect(afterSnap.shortElapsedBadge == "Skipped")
+    }
+
+    @Test("Fresh Start spreads overdue backlog to max 2/day while keeping alarm tier today, and reverts cleanly")
+    @MainActor
+    func freshStartSpreadAndUndo() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 17, hour: 12, minute: 0))!
+
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+        let household = Household(name: "Fresh Start Home", awakeStartMinutes: 8 * 60 + 30, awakeEndMinutes: 21 * 60)
+        context.insert(household)
+
+        let alarmTask = ChoreTask(
+            householdID: household.id,
+            title: "Pet meds",
+            room: .petsAndPlants,
+            intervalUnit: .days,
+            intervalCount: 1,
+            lastCompletedAt: now.addingTimeInterval(-3 * 86_400),
+            intensityTier: .cutoffSystemAlarm,
+            createdAt: now.addingTimeInterval(-10 * 86_400)
+        )
+        context.insert(alarmTask)
+
+        var rollingTasks: [ChoreTask] = []
+        for idx in 1...6 {
+            let t = ChoreTask(
+                householdID: household.id,
+                title: "Backlog chore \(idx)",
+                room: .general,
+                intervalUnit: .days,
+                intervalCount: 7,
+                lastCompletedAt: now.addingTimeInterval(-20 * 86_400),
+                intensityTier: .gentlePings,
+                createdAt: now.addingTimeInterval(-25 * 86_400)
+            )
+            t.deferralCount = 2
+            context.insert(t)
+            rollingTasks.append(t)
+        }
+        try context.save()
+
+        let result = try TaskActionService.performFreshStart(
+            maxPerDay: 2,
+            keepAlarmTierToday: true,
+            in: context,
+            now: now,
+            calendar: calendar
+        )
+
+        #expect(result.spreadTaskCount == 5) // 1 alarm + 1 rolling kept today = 2; 5 spread across future days
+        let allTasks = [alarmTask] + rollingTasks
+        let dueTodayAfter = allTasks.filter { FreshnessCalculator.snapshot(for: $0, now: now, calendar: calendar).isActionableToday }
+        #expect(dueTodayAfter.count == 2)
+        #expect(dueTodayAfter.contains(where: { $0.id == alarmTask.id }))
+
+        // Undo restores all original dates & deferral counts
+        try TaskActionService.revertFreshStart(result, in: context, now: now)
+        let dueTodayReverted = allTasks.filter { FreshnessCalculator.snapshot(for: $0, now: now, calendar: calendar).isActionableToday }
+        #expect(dueTodayReverted.count == 7)
+        #expect(rollingTasks.allSatisfy { $0.deferralCount == 2 })
+    }
+
+    @Test("Vacation break decay shift updates freshnessAnchorDate without rewriting lastCompletedAt")
+    @MainActor
+    func vacationDecayShiftPreservesLastCompletedAt() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let startBreak = calendar.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 12, minute: 0))!
+        let endBreak = calendar.date(from: DateComponents(year: 2026, month: 11, day: 4, hour: 12, minute: 0))!
+        let postBreak = calendar.date(from: DateComponents(year: 2026, month: 11, day: 5, hour: 12, minute: 0))!
+        let originalDone = startBreak.addingTimeInterval(-2 * 86_400)
+
+        let suiteName = "adhoused.breakshift.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+        let task = ChoreTask(
+            householdID: UUID(),
+            title: "Water plants",
+            room: .petsAndPlants,
+            intervalUnit: .days,
+            intervalCount: 6,
+            lastCompletedAt: originalDone,
+            createdAt: originalDone
+        )
+        context.insert(task)
+        try context.save()
+
+        let window = VacationBreakWindow(title: "Trip", startDate: startBreak, endDate: endBreak, freezeChoreDecay: true)
+        ADHOUSEDPreferences.shared.vacationBreaks = [window]
+        defer { ADHOUSEDPreferences.shared.vacationBreaks = [] }
+
+        try TaskActionService.reconcileElapsedVacationBreaks(in: context, now: postBreak)
+        #expect(task.lastCompletedAt == originalDone)
+        #expect(task.freshnessAnchorDate != nil)
+        #expect(task.freshnessAnchorDate! > originalDone)
+    }
+
+    @Test("QuickAddParser infers room, cadence, duration, and first step, and legacy JSON decodes cleanly")
+    @MainActor
+    func quickAddParserAndLegacyBackupCompatibility() throws {
+        let vacuum = QuickAddParser.parse("Vacuum living room every 2 weeks")
+        #expect(vacuum.title == "Vacuum living room")
+        #expect(vacuum.room == .living)
+        #expect(vacuum.scheduleMode == .rollingFromLastDone)
+        #expect(vacuum.intervalUnit == .weeks)
+        #expect(vacuum.intervalCount == 2)
+        #expect(vacuum.estimatedMinutes == 15)
+        #expect(!vacuum.firstStep.isEmpty)
+
+        let stove = QuickAddParser.parse("Wipe kitchen stove daily 3m")
+        #expect(stove.room == .kitchen)
+        #expect(stove.intervalUnit == .days)
+        #expect(stove.intervalCount == 1)
+        #expect(stove.estimatedMinutes == 3)
+        #expect(stove.energyLevel == .lowSpoons)
+
+        let flexible = QuickAddParser.parse("Sort mail when able")
+        #expect(flexible.room == .entryAndTrash)
+        #expect(flexible.scheduleMode == .flexibleWhenAble)
+
+        // Legacy StarterChoreTemplate JSON without `firstStep` decodes safely
+        let legacyTemplateJSON = """
+        {"id":"old_1","title":"Old chore","iconSymbol":"sparkles","room":"general","scheduleMode":"rollingFromLastDone","intervalUnit":"days","intervalCount":7,"fixedWeekdays":[3],"energyLevel":"lowSpoons","estimatedMinutes":5,"suggestedNagMinutes":60,"suggestedTier":"gentlePings","recommendedByDefault":false,"isCustom":true}
+        """.data(using: .utf8)!
+        let decodedTpl = try JSONDecoder().decode(StarterChoreTemplate.self, from: legacyTemplateJSON)
+        #expect(decodedTpl.firstStep == "")
+
+        // New Task fields round-trip in JSON backup export/import
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+        let h = Household(name: "Backup Test")
+        context.insert(h)
+        let task = ChoreTask(
+            householdID: h.id,
+            title: "Scrub sink",
+            room: .kitchen,
+            firstStep: "Turn on hot tap",
+            microStepsText: "Squirt soap\nScrub basin",
+            freshnessAnchorDate: Date(timeIntervalSince1970: 1_760_000_000)
+        )
+        context.insert(task)
+        try context.save()
+
+        let exported = try HouseholdCloudSyncService.shared.exportHouseholdJSON(in: context)
+        let targetContainer = try SharedAppGroup.makeModelContainer(inMemory: true)
+        try HouseholdCloudSyncService.shared.importHouseholdJSON(exported, in: targetContainer.mainContext)
+        let importedTasks = try targetContainer.mainContext.fetch(FetchDescriptor<ChoreTask>())
+        #expect(importedTasks.first?.firstStep == "Turn on hot tap")
+        #expect(importedTasks.first?.microSteps == ["Squirt soap", "Scrub basin"])
+        #expect(importedTasks.first?.freshnessAnchorDate == Date(timeIntervalSince1970: 1_760_000_000))
+    }
+
+    @Test("Partial credit 'Did Some' recharges battery to ~50% without rotating turns and reverts on undo")
+    @MainActor
+    func partialCompletionAndUndo() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 17, hour: 12, minute: 0))!
+        let eightDaysAgo = now.addingTimeInterval(-8 * 86_400)
+
+        let container = try SharedAppGroup.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+        let household = Household(name: "Partial Credit Home")
+        let alex = HouseholdMember(householdID: household.id, displayName: "Alex", sortOrder: 0)
+        let sam = HouseholdMember(householdID: household.id, displayName: "Sam", sortOrder: 1)
+        context.insert(household)
+        context.insert(alex)
+        context.insert(sam)
+
+        let task = ChoreTask(
+            householdID: household.id,
+            title: "Clean bathroom",
+            room: .bathroom,
+            scheduleMode: .rollingFromLastDone,
+            intervalUnit: .days,
+            intervalCount: 7,
+            lastCompletedAt: eightDaysAgo,
+            lastCompletedByMemberID: sam.id,
+            assignmentMode: .alternating,
+            assignedMemberIDs: [alex.id, sam.id],
+            currentTurnIndex: 0
+        )
+        context.insert(task)
+        try context.save()
+
+        let partial = try TaskActionService.completeTaskPartially(
+            taskID: task.id,
+            byMemberID: alex.id,
+            sprintSecondsElapsed: 180,
+            in: context,
+            now: now,
+            calendar: calendar
+        )
+        #expect(partial != nil)
+        #expect(partial?.isPartial == true)
+        #expect(task.totalCompletionsCount == 1)
+        #expect(task.lastCompletedAt == eightDaysAgo) // Real full completion attribution untouched
+        #expect(task.currentTurnIndex == 0) // Alternating turn does NOT rotate on partial
+
+        let midSnap = FreshnessCalculator.snapshot(for: task, now: now, calendar: calendar)
+        #expect(midSnap.isActionableToday == false)
+        #expect(midSnap.stage == .fresh)
+        #expect(abs(midSnap.batteryFill - 0.5) < 0.05)
+
+        let undone = try TaskActionService.undoLastCompletion(
+            taskID: task.id,
+            explicitCompletionID: partial?.id,
+            in: context,
+            now: now
+        )
+        #expect(undone == true)
+        #expect(task.totalCompletionsCount == 0)
+        #expect(task.freshnessAnchorDate == nil)
+        let revertedSnap = FreshnessCalculator.snapshot(for: task, now: now, calendar: calendar)
+        #expect(revertedSnap.isActionableToday == true)
+    }
+
+    @Test("InsightsEngine learns durations, suggests adaptive cadence, and builds weekly wins; notifications include firstStep")
+    func insightsEngineAndFirstStepNotifications() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 17, hour: 12, minute: 0))!
+        let householdID = UUID()
+
+        let task = ChoreTask(
+            householdID: householdID,
+            title: "Vacuum rugs",
+            room: .living,
+            scheduleMode: .rollingFromLastDone,
+            intervalUnit: .days,
+            intervalCount: 7,
+            estimatedMinutes: 5,
+            firstStep: "Plug in cordless vacuum"
+        )
+
+        // 4 completions spaced ~12 days apart, each taking ~12-13 minutes
+        let completionDates = [
+            now.addingTimeInterval(-36 * 86_400),
+            now.addingTimeInterval(-24 * 86_400),
+            now.addingTimeInterval(-12 * 86_400),
+            now.addingTimeInterval(-1 * 86_400)
+        ]
+        let records = completionDates.map { date in
+            CompletionRecord(
+                taskID: task.id,
+                householdID: householdID,
+                completedAt: date,
+                sprintSecondsElapsed: 720, // 12 min
+                isPartial: false
+            )
+        }
+
+        let learned = InsightsEngine.learnedDuration(for: task, completions: records)
+        #expect(learned != nil)
+        #expect(learned?.suggestedMinutes == 12)
+
+        let cadence = InsightsEngine.adaptiveCadence(for: task, completions: records, deferrals: [], now: now)
+        #expect(cadence != nil)
+        #expect(cadence!.suggestedIntervalDays >= 11)
+
+        task.cadenceSuggestionDismissedUntil = now.addingTimeInterval(30 * 86_400)
+        #expect(InsightsEngine.adaptiveCadence(for: task, completions: records, deferrals: [], now: now) == nil)
+
+        // Weekly Wins
+        let partialWin = CompletionRecord(taskID: task.id, householdID: householdID, completedAt: now, sprintSecondsElapsed: 180, isPartial: true)
+        let wins = InsightsEngine.weeklyWins(tasks: [task], completions: records + [partialWin], now: now, calendar: calendar)
+        #expect(wins.totalWinsThisWeek == 2)
+        #expect(wins.partialWinsThisWeek == 1)
+        #expect(wins.totalFocusMinutesThisWeek == 15) // 12m + 3m
+        #expect(wins.freshestRoom == .living)
+
+        // Notification copy prepends firstStep
+        let slot = PlannedNagSlot(
+            taskID: task.id,
+            taskTitle: task.title,
+            roomTitle: task.room.title,
+            fireDate: now.addingTimeInterval(3600),
+            sequenceIndex: 1,
+            nagIntervalMinutes: 60,
+            estimatedMinutes: 5,
+            intensityTier: .gentlePings,
+            firstStep: task.firstStep
+        )
+        let copy = NagSlotPlanner.notificationCopy(for: slot)
+        #expect(copy.body.contains("▶ Start by: Plug in cordless vacuum"))
+    }
 }

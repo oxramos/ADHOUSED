@@ -164,13 +164,14 @@ public enum FreshnessCalculator {
     ) -> TaskFreshnessSnapshot {
         let targetDays = max(1.0, task.intervalUnit.approximateDays(count: task.intervalCount))
         let targetSeconds = targetDays * 86_400.0
-        let anchorDate = task.lastCompletedAt ?? task.createdAt
+        let satisfactionAnchor = task.effectiveFreshnessAnchor
+        let anchorDate = satisfactionAnchor ?? task.createdAt
         let elapsedSeconds = max(0, now.timeIntervalSince(anchorDate))
 
-        // If task has never been completed and was explicitly created with nil lastCompletedAt, treat as due today
+        // If task has never been satisfied (completed or anchored), treat as due today
         let effectiveRatio: Double
         let computedDueDate: Date
-        if task.lastCompletedAt == nil {
+        if satisfactionAnchor == nil {
             effectiveRatio = 0.0
             computedDueDate = now
         } else {
@@ -197,8 +198,8 @@ public enum FreshnessCalculator {
             stage = .needsAttentionNow
             actionable = true
         } else if effectiveRatio <= 0.05 || effectiveDueDate < endOfToday {
-            // If 1-day task was completed today already, keep it fresh until tomorrow!
-            if let lastDone = task.lastCompletedAt, calendar.isDate(lastDone, inSameDayAs: now) {
+            // If 1-day task was satisfied today already, keep it fresh until tomorrow!
+            if let lastDone = task.effectiveFreshnessAnchor, calendar.isDate(lastDone, inSameDayAs: now) {
                 stage = .fresh
                 actionable = false
             } else {
@@ -215,19 +216,41 @@ public enum FreshnessCalculator {
 
         let intervalText = formatIntervalPhrase(unit: task.intervalUnit, count: task.intervalCount)
         let elapsedPhrase = formatElapsedPhrase(lastDone: task.lastCompletedAt, now: now, calendar: calendar)
-        let summary = deferredPastToday
-            ? "Paused till tomorrow · \(intervalText)"
-            : "\(elapsedPhrase) · \(intervalText)"
+        let hasNewerFreshnessAnchor: Bool = {
+            guard let anchor = task.freshnessAnchorDate else { return false }
+            guard let lastDone = task.lastCompletedAt else { return true }
+            return anchor > lastDone
+        }()
+        let summary: String
+        let shortBadge: String
+        if deferredPastToday, let deferred = task.deferredUntilDate {
+            let daysOut = max(1, calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: deferred)).day ?? 1)
+            summary = (daysOut == 1 ? "Paused till tomorrow" : "Scheduled in \(daysOut)d") + " · \(intervalText)"
+            shortBadge = daysOut == 1 ? "Tomorrow" : "in \(daysOut)d"
+        } else if hasNewerFreshnessAnchor && !actionable {
+            let daysOut = max(1, Int(ceil(max(0, effectiveDueDate.timeIntervalSince(now)) / 86_400.0)))
+            if task.lastCompletedAt == nil {
+                summary = "Ready in \(daysOut)d · \(intervalText)"
+            } else {
+                summary = "\(elapsedPhrase) · next in \(daysOut)d"
+            }
+            shortBadge = "in \(daysOut)d"
+        } else {
+            summary = "\(elapsedPhrase) · \(intervalText)"
+            shortBadge = shortElapsedText(lastDone: task.lastCompletedAt, now: now, calendar: calendar)
+        }
+
+        let satisfiedToday = task.effectiveFreshnessAnchor.map { calendar.isDate($0, inSameDayAs: now) } ?? false
 
         return TaskFreshnessSnapshot(
-            batteryFill: stage == .fresh && effectiveRatio < 0.8 ? 0.92 : fill,
+            batteryFill: satisfiedToday && stage == .fresh && effectiveRatio < 0.8 ? 0.92 : fill,
             rawFreshnessRatio: effectiveRatio,
             stage: stage,
             dueDate: effectiveDueDate,
             isActionableToday: actionable,
             isDeferredPastToday: deferredPastToday,
             cadenceSummary: summary,
-            shortElapsedBadge: shortElapsedText(lastDone: task.lastCompletedAt, now: now, calendar: calendar)
+            shortElapsedBadge: shortBadge
         )
     }
 
@@ -240,8 +263,8 @@ public enum FreshnessCalculator {
         calendar: Calendar
     ) -> TaskFreshnessSnapshot {
         let completedToday: Bool = {
-            guard let lastDone = task.lastCompletedAt else { return false }
-            return calendar.isDate(lastDone, inSameDayAs: now)
+            guard let lastSatisfied = task.effectiveFreshnessAnchor else { return false }
+            return calendar.isDate(lastSatisfied, inSameDayAs: now)
         }()
 
         // Find most recent scheduled date <= today and next scheduled date > today
@@ -251,8 +274,8 @@ public enum FreshnessCalculator {
         // Was the most recent scheduled occurrence already satisfied?
         let missedOrDueOccurrenceUnsatisfied: Bool = {
             guard let recent = mostRecentScheduled else { return false }
-            guard let lastDone = task.lastCompletedAt else { return true }
-            return lastDone < recent
+            guard let lastSatisfied = task.effectiveFreshnessAnchor else { return true }
+            return lastSatisfied < recent
         }()
 
         let isScheduledToday: Bool = {
@@ -264,15 +287,17 @@ public enum FreshnessCalculator {
         let scheduleLabel = formatFixedSchedulePhrase(for: task, calendar: calendar)
 
         if deferredPastToday {
+            let deferred = task.deferredUntilDate ?? endOfToday
+            let daysOut = max(1, calendar.dateComponents([.day], from: startOfToday, to: calendar.startOfDay(for: deferred)).day ?? 1)
             return TaskFreshnessSnapshot(
                 batteryFill: 0.30,
                 rawFreshnessRatio: 0.30,
                 stage: .warming,
-                dueDate: task.deferredUntilDate ?? endOfToday,
+                dueDate: deferred,
                 isActionableToday: false,
                 isDeferredPastToday: true,
-                cadenceSummary: "Moved to tomorrow · \(scheduleLabel)",
-                shortElapsedBadge: "Tomorrow"
+                cadenceSummary: (daysOut == 1 ? "Moved to tomorrow" : "Scheduled in \(daysOut)d") + " · \(scheduleLabel)",
+                shortElapsedBadge: daysOut == 1 ? "Tomorrow" : "in \(daysOut)d"
             )
         }
 
@@ -294,6 +319,8 @@ public enum FreshnessCalculator {
         let ratio = min(1.0, max(0.15, remainingSeconds / cycleSpan))
         let daysUntil = max(1, calendar.dateComponents([.day], from: startOfToday, to: nextScheduled).day ?? 1)
         let stage: FreshnessStage = daysUntil <= 1 ? .warming : .fresh
+        let actuallyCompletedToday = task.lastCompletedAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false
+        let skippedToday = completedToday && !actuallyCompletedToday
 
         return TaskFreshnessSnapshot(
             batteryFill: completedToday ? 1.0 : ratio,
@@ -302,8 +329,10 @@ public enum FreshnessCalculator {
             dueDate: nextScheduled,
             isActionableToday: false,
             isDeferredPastToday: false,
-            cadenceSummary: completedToday ? "Done today · \(scheduleLabel)" : "\(scheduleLabel) · in \(daysUntil)d",
-            shortElapsedBadge: completedToday ? "Done" : "in \(daysUntil)d"
+            cadenceSummary: actuallyCompletedToday
+                ? "Done today · \(scheduleLabel)"
+                : (skippedToday ? "Skipped today · next in \(daysUntil)d" : "\(scheduleLabel) · in \(daysUntil)d"),
+            shortElapsedBadge: actuallyCompletedToday ? "Done" : (skippedToday ? "Skipped" : "in \(daysUntil)d")
         )
     }
 
@@ -334,23 +363,25 @@ public enum FreshnessCalculator {
             )
         }
 
-        if let lastDone = task.lastCompletedAt {
-            let elapsedSeconds = max(0, now.timeIntervalSince(lastDone))
-            let completedToday = calendar.isDate(lastDone, inSameDayAs: now)
-            // If completed within the current cycle window (< 85% of target interval), treat as Done / Fresh
+        if let lastSatisfied = task.effectiveFreshnessAnchor {
+            let elapsedSeconds = max(0, now.timeIntervalSince(lastSatisfied))
+            let completedToday = calendar.isDate(lastSatisfied, inSameDayAs: now)
+            // If completed or skipped within the current cycle window (< 85% of target interval), treat as Done / Fresh
             if completedToday || elapsedSeconds < targetSeconds * 0.85 {
                 let ratio = max(0.68, min(1.0, 1.0 - (elapsedSeconds / targetSeconds) * 0.32))
-                let elapsedPhrase = formatElapsedPhrase(lastDone: lastDone, now: now, calendar: calendar)
+                let elapsedPhrase = task.lastCompletedAt != nil
+                    ? formatElapsedPhrase(lastDone: task.lastCompletedAt, now: now, calendar: calendar)
+                    : "Skipped this cycle"
                 return TaskFreshnessSnapshot(
                     batteryFill: completedToday ? 1.0 : ratio,
                     rawFreshnessRatio: completedToday ? 1.0 : ratio,
                     stage: .fresh,
-                    dueDate: lastDone.addingTimeInterval(targetSeconds),
+                    dueDate: lastSatisfied.addingTimeInterval(targetSeconds),
                     isActionableToday: false,
                     isDeferredPastToday: false,
                     isOpenFlexiblePickup: false,
                     cadenceSummary: "\(elapsedPhrase) · When able (\(intervalText))",
-                    shortElapsedBadge: completedToday ? "Done" : shortElapsedText(lastDone: lastDone, now: now, calendar: calendar)
+                    shortElapsedBadge: completedToday ? "Done" : shortElapsedText(lastDone: task.lastCompletedAt ?? lastSatisfied, now: now, calendar: calendar)
                 )
             }
         }

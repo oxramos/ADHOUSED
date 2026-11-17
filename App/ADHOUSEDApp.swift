@@ -113,6 +113,22 @@ final class NotificationDelegateBridge: NSObject, UNUserNotificationCenterDelega
             } else {
                 await ReminderCoordinator.shared.reconcileAll(in: context)
             }
+        case NagNotificationConstants.actionStart2MinTimer:
+            if let uuid = UUID(uuidString: taskIDStr) {
+                ADHOUSEDPreferences.shared.pendingSprintLaunchTaskID = uuid
+            }
+        case NagNotificationConstants.actionSnooze2Hours:
+            if let uuid = UUID(uuidString: taskIDStr) {
+                try? TaskActionService.snoozeTask(
+                    taskID: uuid,
+                    preset: .inTwoHours,
+                    reasonTag: "Notification snooze",
+                    byMemberID: ADHOUSEDPreferences.shared.activeMemberID,
+                    in: context
+                )
+            } else {
+                await ReminderCoordinator.shared.reconcileAll(in: context)
+            }
         case NagNotificationConstants.actionPause1Hour:
             if let uuid = UUID(uuidString: taskIDStr) {
                 try? TaskActionService.pauseReminders(scope: .singleTask(uuid), durationMinutes: 60, in: context)
@@ -151,6 +167,12 @@ struct ADHOUSEDApp: App {
                 .modelContainer(container)
                 .onAppear {
                     session.applyLaunchArgumentsIfPresent(ProcessInfo.processInfo.arguments, in: container.mainContext)
+                    session.consumePendingSprintLaunchIfNeeded(in: container.mainContext)
+                }
+                .onChange(of: prefs.pendingSprintLaunchTaskID) { _, newValue in
+                    if newValue != nil {
+                        session.consumePendingSprintLaunchIfNeeded(in: container.mainContext)
+                    }
                 }
                 .onOpenURL { url in
                     guard url.pathExtension.lowercased() == "json" else { return }
@@ -166,7 +188,15 @@ struct ADHOUSEDApp: App {
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         prefs.reloadFromSharedDefaults()
+                        let now = Date()
+                        if let lastOpen = prefs.lastAppOpenedAt, now.timeIntervalSince(lastOpen) > 3600 {
+                            prefs.previousAppOpenedAt = lastOpen
+                        } else if prefs.previousAppOpenedAt == nil {
+                            prefs.previousAppOpenedAt = prefs.lastAppOpenedAt
+                        }
+                        prefs.lastAppOpenedAt = now
                         session.reconcileActiveSprintState(in: container.mainContext)
+                        session.consumePendingSprintLaunchIfNeeded(in: container.mainContext)
                         Task { @MainActor in
                             try? await HouseholdCloudSyncService.shared.syncWithCloud(in: container.mainContext)
                             session.reconcileActiveSprintState(in: container.mainContext)

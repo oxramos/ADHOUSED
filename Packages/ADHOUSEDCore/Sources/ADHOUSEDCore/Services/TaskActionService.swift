@@ -39,6 +39,8 @@ public enum TaskActionService {
             previousDeferredUntilDate: task.deferredUntilDate,
             previousClaimedByMemberID: task.claimedByMemberID,
             previousClaimedExpiresAt: task.claimedExpiresAt,
+            previousDeferralCount: task.deferralCount,
+            previousFreshnessAnchorDate: task.freshnessAnchorDate,
             sprintSecondsElapsed: sprintSecondsElapsed
         )
         context.insert(record)
@@ -47,8 +49,10 @@ public enum TaskActionService {
         task.lastCompletedByMemberID = effectiveActorID
         task.deferredUntilDate = nil
         task.pausedUntil = nil
+        task.freshnessAnchorDate = nil
         task.claimedByMemberID = nil
         task.claimedExpiresAt = nil
+        task.deferralCount = 0
         task.totalCompletionsCount += 1
         task.updatedAt = now
 
@@ -67,6 +71,76 @@ public enum TaskActionService {
             task.pendingUndoCompletionID = nil
             task.pendingUndoExpiresAt = nil
         }
+
+        try context.save()
+        awaitableReconcileAndReloadWidgets(in: context, now: now)
+        return record
+    }
+
+    /// Logs partial progress ("Did Some"): recharges rolling tasks to ~50% battery (not due today) without rotating
+    /// alternating turns or erasing real full-completion attribution; snoozes fixed/flexible tasks to tomorrow without penalty.
+    @discardableResult
+    public static func completeTaskPartially(
+        taskID: UUID,
+        byMemberID memberID: UUID?,
+        sprintSecondsElapsed: Int? = nil,
+        in context: ModelContext,
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) throws -> CompletionRecord? {
+        let descriptor = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == taskID })
+        guard let task = try context.fetch(descriptor).first else { return nil }
+
+        let effectiveActorID = memberID ?? ADHOUSEDPreferences.shared.activeMemberID ?? task.responsibleMemberID(at: now)
+        let record = CompletionRecord(
+            taskID: task.id,
+            householdID: task.householdID,
+            completedAt: now,
+            completedByMemberID: effectiveActorID,
+            previousLastCompletedAt: task.lastCompletedAt,
+            previousLastCompletedByMemberID: task.lastCompletedByMemberID,
+            previousTurnIndex: task.currentTurnIndex,
+            previousDeferredUntilDate: task.deferredUntilDate,
+            previousClaimedByMemberID: task.claimedByMemberID,
+            previousClaimedExpiresAt: task.claimedExpiresAt,
+            previousDeferralCount: task.deferralCount,
+            previousFreshnessAnchorDate: task.freshnessAnchorDate,
+            sprintSecondsElapsed: sprintSecondsElapsed,
+            isPartial: true
+        )
+        context.insert(record)
+
+        switch task.scheduleMode {
+        case .rollingFromLastDone:
+            let targetDays = max(1.0, task.intervalUnit.approximateDays(count: task.intervalCount))
+            let targetSeconds = targetDays * 86_400.0
+            task.freshnessAnchorDate = now.addingTimeInterval(-0.5 * targetSeconds)
+            if targetDays <= 1.0 {
+                let household = try context.fetch(FetchDescriptor<Household>()).first
+                let awakeStart = household?.awakeStartMinutes ?? (8 * 60 + 30)
+                let startOfToday = calendar.startOfDay(for: now)
+                let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now.addingTimeInterval(86_400)
+                task.deferredUntilDate = tomorrowStart.addingTimeInterval(Double(awakeStart * 60))
+            } else {
+                task.deferredUntilDate = nil
+            }
+            task.pausedUntil = nil
+
+        case .fixedCalendar, .flexibleWhenAble:
+            let household = try context.fetch(FetchDescriptor<Household>()).first
+            let awakeStart = household?.awakeStartMinutes ?? (8 * 60 + 30)
+            let startOfToday = calendar.startOfDay(for: now)
+            let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now.addingTimeInterval(86_400)
+            let tomorrowAwake = tomorrowStart.addingTimeInterval(Double(awakeStart * 60))
+            task.deferredUntilDate = tomorrowAwake
+            task.pausedUntil = tomorrowAwake
+        }
+
+        task.deferralCount = 0
+        task.totalCompletionsCount += 1
+        task.pendingUndoCompletionID = nil
+        task.pendingUndoExpiresAt = nil
+        task.updatedAt = now
 
         try context.save()
         awaitableReconcileAndReloadWidgets(in: context, now: now)
@@ -105,6 +179,8 @@ public enum TaskActionService {
         task.deferredUntilDate = record.previousDeferredUntilDate
         task.claimedByMemberID = record.previousClaimedByMemberID
         task.claimedExpiresAt = record.previousClaimedExpiresAt
+        task.deferralCount = record.previousDeferralCount
+        task.freshnessAnchorDate = record.previousFreshnessAnchorDate
         task.totalCompletionsCount = max(0, task.totalCompletionsCount - 1)
         task.pendingUndoCompletionID = nil
         task.pendingUndoExpiresAt = nil
@@ -384,11 +460,13 @@ public enum TaskActionService {
 
         let tasks = try context.fetch(FetchDescriptor<ChoreTask>())
         for task in tasks where !task.isArchived && task.scheduleMode == .rollingFromLastDone {
-            if let lastDone = task.lastCompletedAt, lastDone <= breakWindow.startDate {
-                task.lastCompletedAt = min(effectiveEnd, lastDone.addingTimeInterval(shiftSeconds))
+            if let anchor = task.effectiveFreshnessAnchor, anchor <= breakWindow.startDate {
+                task.freshnessAnchorDate = min(effectiveEnd, anchor.addingTimeInterval(shiftSeconds))
                 task.updatedAt = effectiveEnd
-            } else if task.lastCompletedAt == nil && task.createdAt <= breakWindow.startDate {
-                task.createdAt = min(effectiveEnd, task.createdAt.addingTimeInterval(shiftSeconds))
+            } else if task.effectiveFreshnessAnchor == nil && task.createdAt <= breakWindow.startDate {
+                let targetDays = max(1.0, task.intervalUnit.approximateDays(count: task.intervalCount))
+                let defaultAnchor = breakWindow.startDate.addingTimeInterval(-targetDays * 86_400.0)
+                task.freshnessAnchorDate = min(effectiveEnd, defaultAnchor.addingTimeInterval(shiftSeconds))
                 task.updatedAt = effectiveEnd
             }
         }
@@ -445,6 +523,256 @@ public enum TaskActionService {
             reasonTag: reasonTag
         )
         context.insert(event)
+        try context.save()
+        awaitableReconcileAndReloadWidgets(in: context, now: now)
+    }
+
+    // MARK: - Flexible Snooze Presets, Skip & No-Shame Fresh Start
+
+    public enum SnoozePreset: String, CaseIterable, Identifiable, Sendable {
+        case inTwoHours
+        case thisEvening
+        case tomorrowMorning
+        case thisWeekend
+        case nextWeek
+
+        public var id: String { rawValue }
+
+        public var title: String {
+            switch self {
+            case .inTwoHours: return "In 2 hours"
+            case .thisEvening: return "This evening"
+            case .tomorrowMorning: return "Tomorrow morning"
+            case .thisWeekend: return "This weekend"
+            case .nextWeek: return "Next week"
+            }
+        }
+
+        public var iconSymbol: String {
+            switch self {
+            case .inTwoHours: return "clock.fill"
+            case .thisEvening: return "moon.haze.fill"
+            case .tomorrowMorning: return "sunrise.fill"
+            case .thisWeekend: return "sofa.fill"
+            case .nextWeek: return "calendar"
+            }
+        }
+    }
+
+    public static func resolveSnoozeDate(
+        _ preset: SnoozePreset,
+        household: Household?,
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> Date {
+        let awakeStart = household?.awakeStartMinutes ?? (8 * 60 + 30)
+        let awakeEnd = max(awakeStart + 60, household?.awakeEndMinutes ?? (21 * 60 + 30))
+        let startOfToday = calendar.startOfDay(for: now)
+
+        switch preset {
+        case .inTwoHours:
+            return NagSlotPlanner.clampToAwakeWindow(
+                date: now.addingTimeInterval(2 * 3600),
+                awakeStartMinutes: awakeStart,
+                awakeEndMinutes: awakeEnd,
+                calendar: calendar
+            )
+
+        case .thisEvening:
+            let todayEvening = startOfToday.addingTimeInterval(18 * 3600)
+            if now < todayEvening.addingTimeInterval(-1800) {
+                return NagSlotPlanner.clampToAwakeWindow(
+                    date: todayEvening,
+                    awakeStartMinutes: awakeStart,
+                    awakeEndMinutes: awakeEnd,
+                    calendar: calendar
+                )
+            }
+            let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now.addingTimeInterval(86_400)
+            return tomorrowStart.addingTimeInterval(Double(awakeStart * 60))
+
+        case .tomorrowMorning:
+            let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now.addingTimeInterval(86_400)
+            return tomorrowStart.addingTimeInterval(Double(awakeStart * 60))
+
+        case .thisWeekend:
+            let weekday = calendar.component(.weekday, from: now) // 1 = Sun ... 7 = Sat
+            let saturdayAwakeToday = startOfToday.addingTimeInterval(Double(awakeStart * 60))
+            if weekday == 7 && now < saturdayAwakeToday {
+                return saturdayAwakeToday
+            }
+            let daysUntilSat = weekday == 7 ? 7 : ((7 - weekday + 7) % 7)
+            let targetDay = calendar.date(byAdding: .day, value: max(1, daysUntilSat), to: startOfToday) ?? now.addingTimeInterval(86_400)
+            return targetDay.addingTimeInterval(Double(awakeStart * 60))
+
+        case .nextWeek:
+            let weekday = calendar.component(.weekday, from: now) // 2 = Mon
+            let daysUntilMon = weekday == 2 ? 7 : ((2 - weekday + 7) % 7)
+            let targetDay = calendar.date(byAdding: .day, value: max(1, daysUntilMon), to: startOfToday) ?? now.addingTimeInterval(86_400)
+            return targetDay.addingTimeInterval(Double(awakeStart * 60))
+        }
+    }
+
+    public static func snoozeTask(
+        taskID: UUID,
+        preset: SnoozePreset,
+        reasonTag: String = "Snoozed",
+        byMemberID memberID: UUID? = nil,
+        in context: ModelContext,
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) throws {
+        let desc = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == taskID })
+        guard let task = try context.fetch(desc).first else { return }
+
+        let household = try context.fetch(FetchDescriptor<Household>()).first
+        let targetDate = resolveSnoozeDate(preset, household: household, now: now, calendar: calendar)
+
+        task.deferredUntilDate = targetDate
+        task.pausedUntil = targetDate
+        task.deferralCount += 1
+        task.updatedAt = now
+
+        let event = DeferralEvent(
+            taskID: task.id,
+            householdID: task.householdID,
+            deferredAt: now,
+            deferredByMemberID: memberID ?? ADHOUSEDPreferences.shared.activeMemberID,
+            reasonTag: reasonTag
+        )
+        context.insert(event)
+        try context.save()
+        awaitableReconcileAndReloadWidgets(in: context, now: now)
+    }
+
+    /// Marks the current cycle satisfied without logging a real completion (doesn't touch `lastCompletedAt` or `totalCompletionsCount`).
+    public static func skipCurrentOccurrence(
+        taskID: UUID,
+        in context: ModelContext,
+        now: Date = .now
+    ) throws {
+        let desc = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == taskID })
+        guard let task = try context.fetch(desc).first else { return }
+
+        task.freshnessAnchorDate = now
+        task.deferredUntilDate = nil
+        task.pausedUntil = nil
+        task.deferralCount = 0
+        task.updatedAt = now
+
+        try context.save()
+        awaitableReconcileAndReloadWidgets(in: context, now: now)
+    }
+
+    public struct FreshStartSnapshotItem: Codable, Equatable, Sendable {
+        public let taskID: UUID
+        public let previousFreshnessAnchorDate: Date?
+        public let previousDeferredUntilDate: Date?
+        public let previousPausedUntil: Date?
+        public let previousDeferralCount: Int
+    }
+
+    public struct FreshStartResult: Codable, Equatable, Sendable {
+        public let items: [FreshStartSnapshotItem]
+        public let spreadTaskCount: Int
+    }
+
+    /// Re-spreads an overwhelming backlog of due/overdue chores over the coming days (capped at `maxPerDay`),
+    /// keeping `.cutoffSystemAlarm` tasks (e.g. pet meds, trash night) actionable today when `keepAlarmTierToday` is true.
+    @discardableResult
+    public static func performFreshStart(
+        maxPerDay: Int = 2,
+        keepAlarmTierToday: Bool = true,
+        in context: ModelContext,
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) throws -> FreshStartResult {
+        let safeMaxPerDay = max(1, maxPerDay)
+        let household = try context.fetch(FetchDescriptor<Household>()).first
+        let awakeStart = household?.awakeStartMinutes ?? (8 * 60 + 30)
+        let startOfToday = calendar.startOfDay(for: now)
+
+        let allTasks = try context.fetch(FetchDescriptor<ChoreTask>())
+        let activeTasks = allTasks.filter { !$0.isArchived }
+        let sortedDue = FreshnessCalculator.sortedByUrgency(
+            tasks: activeTasks,
+            forMemberID: ADHOUSEDPreferences.shared.activeMemberID,
+            now: now,
+            calendar: calendar
+        )
+        .filter { $0.snapshot.isActionableToday && !$0.task.hasActiveUndoGraceWindow(at: now) }
+
+        var keptTodayCount = 0
+        var tasksToSpread: [ChoreTask] = []
+
+        for pair in sortedDue {
+            let task = pair.task
+            if keepAlarmTierToday && task.intensityTier == .cutoffSystemAlarm {
+                keptTodayCount += 1
+                continue
+            }
+            if keptTodayCount < safeMaxPerDay {
+                keptTodayCount += 1
+                continue
+            }
+            tasksToSpread.append(task)
+        }
+
+        var snapshotItems: [FreshStartSnapshotItem] = []
+        for (idx, task) in tasksToSpread.enumerated() {
+            snapshotItems.append(
+                FreshStartSnapshotItem(
+                    taskID: task.id,
+                    previousFreshnessAnchorDate: task.freshnessAnchorDate,
+                    previousDeferredUntilDate: task.deferredUntilDate,
+                    previousPausedUntil: task.pausedUntil,
+                    previousDeferralCount: task.deferralCount
+                )
+            )
+
+            let dayOffset = (idx / safeMaxPerDay) + 1
+            let targetDayStart = calendar.date(byAdding: .day, value: dayOffset, to: startOfToday) ?? now.addingTimeInterval(Double(dayOffset) * 86_400)
+            let targetAwakeDate = targetDayStart.addingTimeInterval(Double(awakeStart * 60))
+
+            if task.scheduleMode == .rollingFromLastDone {
+                let targetSeconds = max(1.0, task.intervalUnit.approximateDays(count: task.intervalCount)) * 86_400.0
+                task.freshnessAnchorDate = targetAwakeDate.addingTimeInterval(-targetSeconds)
+                // Set `deferredUntilDate` so long-interval tasks don't trip the 5% due-today threshold early, without counting as a deferral.
+                task.deferredUntilDate = targetAwakeDate
+                task.pausedUntil = nil
+            } else {
+                task.deferredUntilDate = targetAwakeDate
+                task.pausedUntil = targetAwakeDate
+            }
+            task.deferralCount = 0
+            task.updatedAt = now
+        }
+
+        if !snapshotItems.isEmpty {
+            try context.save()
+            awaitableReconcileAndReloadWidgets(in: context, now: now)
+        }
+
+        return FreshStartResult(items: snapshotItems, spreadTaskCount: snapshotItems.count)
+    }
+
+    public static func revertFreshStart(
+        _ result: FreshStartResult,
+        in context: ModelContext,
+        now: Date = .now
+    ) throws {
+        let allTasks = try context.fetch(FetchDescriptor<ChoreTask>())
+        let tasksByID = Dictionary(uniqueKeysWithValues: allTasks.map { ($0.id, $0) })
+
+        for item in result.items {
+            guard let task = tasksByID[item.taskID] else { continue }
+            task.freshnessAnchorDate = item.previousFreshnessAnchorDate
+            task.deferredUntilDate = item.previousDeferredUntilDate
+            task.pausedUntil = item.previousPausedUntil
+            task.deferralCount = item.previousDeferralCount
+            task.updatedAt = now
+        }
+
         try context.save()
         awaitableReconcileAndReloadWidgets(in: context, now: now)
     }
@@ -540,6 +868,7 @@ public enum TaskActionService {
                 assignmentMode: effectiveMode,
                 assignedMemberIDs: assignedIDs,
                 currentTurnIndex: idx % max(1, memberIDs.count),
+                firstStep: item.template.firstStep,
                 createdAt: now
             )
             context.insert(chore)
@@ -614,6 +943,7 @@ public enum TaskActionService {
                 assignmentMode: effectiveMode,
                 assignedMemberIDs: assignedIDs,
                 currentTurnIndex: idx % max(1, memberIDs.count),
+                firstStep: item.template.firstStep,
                 createdAt: now
             )
             context.insert(chore)

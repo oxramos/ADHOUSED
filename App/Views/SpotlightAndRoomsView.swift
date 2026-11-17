@@ -5,74 +5,33 @@ struct SpotlightAndRoomsView: View {
     @Environment(\.adhousedTheme) private var theme
     @Bindable var session: AppSessionViewModel
 
-    let tasks: [ChoreTask]
+    let snapshot: DashboardSnapshot
     let members: [HouseholdMember]
     let activeMember: HouseholdMember?
     var isQuietMode: Bool = false
 
+    @State private var showAlsoDueDrawer: Bool = false
     @State private var showPartnerSection: Bool = false
     @State private var showUpcomingDrawer: Bool = false
 
-    private var filteredTasks: [ChoreTask] {
-        tasks.filter { task in
-            guard !task.isArchived else { return false }
-            if let room = session.selectedRoom, task.room != room {
-                return false
-            }
-            if session.lowSpoonsFilterEnabled && !task.isQuickLowSpoonWin {
-                return false
-            }
-            return true
-        }
-    }
-
-    private var prioritizedAll: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
-        FreshnessCalculator.sortedByUrgency(
-            tasks: filteredTasks,
-            forMemberID: activeMember?.id
-        )
-    }
-
-    /// Tasks due today for me (or everyone if `showEveryoneChores` is enabled or only 1 member).
     private var dueTodayPrimary: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
-        prioritizedAll.filter { pair in
-            if pair.task.hasActiveUndoGraceWindow() {
-                return true
-            }
-            guard pair.snapshot.isActionableToday else { return false }
-            if session.showEveryoneChores || members.count <= 1 {
-                return true
-            }
-            return pair.task.isActionable(forMemberID: activeMember?.id)
-        }
+        snapshot.dueTodayPrimary
     }
 
-    /// Partner's due tasks (when >1 member and viewing "My Turn Only" mode).
+    private var alsoDueQuietlyToday: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
+        snapshot.alsoDueQuietlyToday
+    }
+
     private var dueForPartnerToday: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
-        guard members.count > 1 && !session.showEveryoneChores else { return [] }
-        return prioritizedAll.filter { pair in
-            pair.snapshot.isActionableToday && !pair.task.isActionable(forMemberID: activeMember?.id) && !pair.task.hasActiveUndoGraceWindow()
-        }
+        snapshot.dueForPartnerToday
     }
 
-    /// Low-friction "When Able" chores that are open this week/cycle ("Up for Grabs" or claimed).
     private var openWhenAbleItems: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
-        prioritizedAll
-            .filter { $0.snapshot.isOpenFlexiblePickup && !$0.task.hasActiveUndoGraceWindow() }
-            .sorted { lhs, rhs in
-                let lhsClaimedByMe = lhs.task.isClaimed(by: activeMember?.id)
-                let rhsClaimedByMe = rhs.task.isClaimed(by: activeMember?.id)
-                if lhsClaimedByMe != rhsClaimedByMe { return lhsClaimedByMe }
-                let lhsUnclaimed = lhs.task.activeClaimedByMemberID() == nil
-                let rhsUnclaimed = rhs.task.activeClaimedByMemberID() == nil
-                if lhsUnclaimed != rhsUnclaimed { return lhsUnclaimed }
-                return lhs.task.estimatedMinutes < rhs.task.estimatedMinutes
-            }
+        snapshot.openWhenAbleItems
     }
 
-    /// Chores that are already clean / not due yet!
     private var notDueYetItems: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
-        prioritizedAll.filter { !$0.snapshot.isActionableToday && !$0.snapshot.isOpenFlexiblePickup && !$0.task.hasActiveUndoGraceWindow() }
+        snapshot.notDueYetItems
     }
 
     private var cardStyle: ChoreCardDisplayStyle {
@@ -82,6 +41,10 @@ struct SpotlightAndRoomsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isQuietMode ? 14 : 18) {
             dueTodaySection
+
+            if !alsoDueQuietlyToday.isEmpty {
+                alsoDueQuietlySection
+            }
 
             if !openWhenAbleItems.isEmpty {
                 whenAblePickupSection
@@ -97,7 +60,7 @@ struct SpotlightAndRoomsView: View {
         }
     }
 
-    // MARK: - 1. Due Today Section
+    // MARK: - 1. Due Today / Today's Plan Section
 
     private var dueTodaySection: some View {
         let cap = session.selectedRoom != nil ? 12 : (isQuietMode ? 5 : 4)
@@ -110,13 +73,26 @@ struct SpotlightAndRoomsView: View {
             if let room = session.selectedRoom {
                 return "\(room.title) — Due Today"
             }
+            if snapshot.activeCapacity != nil {
+                return "Today's Plan"
+            }
             return isQuietMode ? "Focus Today" : "Due Today"
         }()
 
         let badgeColor = dueTodayPrimary.isEmpty ? theme.freshColor : theme.dueNowColor
-        let badgeLabel = dueTodayPrimary.isEmpty
-            ? (theme.isTerminalHUD ? "ALL DONE" : "All done")
-            : (theme.isTerminalHUD ? "\(dueTodayPrimary.count) DUE" : "\(dueTodayPrimary.count) due")
+        let badgeLabel: String = {
+            if dueTodayPrimary.isEmpty {
+                return theme.isTerminalHUD ? "ALL DONE" : "All done"
+            }
+            if let cap = snapshot.activeCapacity {
+                let mins = dueTodayPrimary.reduce(0) { $0 + $1.task.estimatedMinutes }
+                if let limit = cap.minutesAvailable {
+                    return theme.isTerminalHUD ? "\(dueTodayPrimary.count) · ~\(mins)/\(limit)M" : "\(dueTodayPrimary.count) · ~\(mins)m"
+                }
+                return theme.isTerminalHUD ? "\(dueTodayPrimary.count) IN PLAN" : "\(dueTodayPrimary.count) in plan"
+            }
+            return theme.isTerminalHUD ? "\(dueTodayPrimary.count) DUE" : "\(dueTodayPrimary.count) due"
+        }()
 
         return VStack(alignment: .leading, spacing: 11) {
             DimensionalSectionHeader(title: sectionTitle, accentTint: badgeColor) {
@@ -147,7 +123,9 @@ struct SpotlightAndRoomsView: View {
                             snapshot: pair.snapshot,
                             members: members,
                             activeMember: activeMember,
-                            displayStyle: cardStyle
+                            displayStyle: cardStyle,
+                            learnedInsight: snapshot.learnedDurationsByTaskID[pair.task.id],
+                            cadenceSuggestion: snapshot.cadenceSuggestionsByTaskID[pair.task.id]
                         )
                     }
                 }
@@ -242,6 +220,52 @@ struct SpotlightAndRoomsView: View {
         }
         .padding(15)
         .adhousedCard(highlightTint: tint, leadingStripe: tint)
+    }
+
+    // MARK: - 1A. Also Due · Silenced for Today (When Check-In Plan Is Active)
+
+    private var alsoDueQuietlySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                HapticsEngine.shared.playMechanicalTap()
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                    showAlsoDueDrawer.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "moon.zzz.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(theme.secondaryInk)
+                    Text("Also Due · No Pressure Today (\(alsoDueQuietlyToday.count))")
+                        .themeFont(.subheadlineStrong, in: theme)
+                        .foregroundStyle(theme.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Image(systemName: showAlsoDueDrawer ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(theme.secondaryInk)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .adhousedCard(compact: true)
+            }
+            .buttonStyle(.plain)
+
+            if showAlsoDueDrawer {
+                VStack(spacing: isQuietMode ? 9 : 11) {
+                    ForEach(alsoDueQuietlyToday, id: \.task.id) { pair in
+                        ChoreTaskCardView(
+                            session: session,
+                            task: pair.task,
+                            snapshot: pair.snapshot,
+                            members: members,
+                            activeMember: activeMember,
+                            displayStyle: cardStyle
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - 1B. Pick Up When Able · Up for Grabs Section

@@ -1010,10 +1010,15 @@ public extension View {
     func adhousedInputField() -> some View {
         modifier(ThemedInputFieldModifier())
     }
+
+    func adhousedAnimation<V: Equatable>(_ animation: Animation?, value: V, reduceMotion: Bool) -> some View {
+        self.animation(reduceMotion ? nil : animation, value: value)
+    }
 }
 
 public struct TactileActionButtonStyle: ButtonStyle {
     @Environment(\.adhousedTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     public var fill: Color
     public var foreground: Color
     public var cornerRadius: CGFloat?
@@ -1104,7 +1109,7 @@ public struct TactileActionButtonStyle: ButtonStyle {
                 x: theme.usesHardOffsetShadow && pressed ? 2.0 : 0,
                 y: theme.usesHardOffsetShadow && pressed ? 2.0 : 0
             )
-            .scaleEffect(!theme.usesHardOffsetShadow && pressed ? (theme.isTerminalHUD ? 0.975 : 0.96) : 1.0)
-            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: pressed)
+            .scaleEffect(!reduceMotion && !theme.usesHardOffsetShadow && pressed ? (theme.isTerminalHUD ? 0.975 : 0.96) : 1.0)
+            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72), value: pressed)
     }
 }

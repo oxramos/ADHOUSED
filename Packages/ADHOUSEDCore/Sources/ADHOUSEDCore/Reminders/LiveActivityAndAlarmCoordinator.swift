@@ -196,6 +196,20 @@ public final class ReminderCoordinator {
         )
     }
 
+    public func updateSprintLiveActivity(targetEndDate: Date, durationMinutes: Int) async {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let themeRaw = ADHOUSEDPreferences.shared.themePreset.rawValue
+        for activity in Activity<SprintTimerActivityAttributes>.activities {
+            let nextState = SprintTimerActivityAttributes.ContentState(
+                startDate: activity.content.state.startDate,
+                targetEndDate: targetEndDate,
+                durationMinutes: durationMinutes,
+                themePresetRaw: themeRaw
+            )
+            await activity.update(ActivityContent(state: nextState, staleDate: targetEndDate.addingTimeInterval(60)))
+        }
+    }
+
     public func endAllSprintLiveActivities() async {
         for activity in Activity<SprintTimerActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)

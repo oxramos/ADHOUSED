@@ -18,6 +18,7 @@ public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
     public let intensityTier: ReminderIntensityTier
     public let isWeeklyDigestSummary: Bool
     public let bundledTaskTitles: [String]
+    public let firstStep: String
 
     public init(
         taskID: UUID,
@@ -29,7 +30,8 @@ public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
         estimatedMinutes: Int,
         intensityTier: ReminderIntensityTier,
         isWeeklyDigestSummary: Bool = false,
-        bundledTaskTitles: [String] = []
+        bundledTaskTitles: [String] = [],
+        firstStep: String = ""
     ) {
         self.taskID = taskID
         self.taskTitle = taskTitle
@@ -41,12 +43,15 @@ public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
         self.intensityTier = intensityTier
         self.isWeeklyDigestSummary = isWeeklyDigestSummary
         self.bundledTaskTitles = bundledTaskTitles
+        self.firstStep = firstStep
     }
 }
 
 public enum NagNotificationConstants {
     public static let categoryIdentifier = "ADHOUSED_CHORE_NAG"
     public static let actionComplete = "ADHOUSED_ACTION_COMPLETE"
+    public static let actionStart2MinTimer = "ADHOUSED_ACTION_START_2M"
+    public static let actionSnooze2Hours = "ADHOUSED_ACTION_SNOOZE_2H"
     public static let actionPause1Hour = "ADHOUSED_ACTION_PAUSE_1H"
     public static let actionAway3Hours = "ADHOUSED_ACTION_AWAY_3H"
     public static let requestPrefix = "adhoused.nag."
@@ -64,6 +69,7 @@ public enum NagSlotPlanner {
         activeMemberID: UUID?,
         vacationBreaks: [VacationBreakWindow]? = nil,
         openChoresDigestConfig: OpenChoresDigestConfig? = nil,
+        quietTodayTaskIDs: Set<UUID>? = nil,
         maxSlots: Int = NagNotificationConstants.maxBudgetSlots,
         horizonHours: Int = 36,
         now: Date = .now,
@@ -76,6 +82,17 @@ public enum NagSlotPlanner {
             .filter { $0.endDate > now }
             .sorted { $0.startDate < $1.startDate }
         let resolvedDigestConfig = openChoresDigestConfig ?? ADHOUSEDPreferences.shared.openChoresDigestConfig
+
+        let resolvedQuietTodayIDs: Set<UUID> = {
+            if let quietTodayTaskIDs { return quietTodayTaskIDs }
+            guard let cap = ADHOUSEDPreferences.shared.activeDailyCapacity(at: now, calendar: calendar) else {
+                return []
+            }
+            let pairs = tasks
+                .filter { !$0.isArchived && $0.isActionable(forMemberID: activeMemberID, at: now) }
+                .map { ($0, FreshnessCalculator.snapshot(for: $0, now: now, activeVacationBreak: nil, calendar: calendar)) }
+            return DayPlanner.buildTodayPlan(from: pairs, capacity: cap, memberID: activeMemberID, now: now).quietDeferredIDSet
+        }()
 
         let horizonEnd = now.addingTimeInterval(Double(horizonHours) * 3600.0)
         var candidates: [PlannedNagSlot] = []
@@ -92,6 +109,15 @@ public enum NagSlotPlanner {
 
             let intervalSec = Double(max(15, task.nagIntervalMinutes)) * 60.0
             var earliestStart = max(now.addingTimeInterval(60), rawSnap.isActionableToday ? now.addingTimeInterval(intervalSec) : rawSnap.dueDate)
+
+            if resolvedQuietTodayIDs.contains(task.id) {
+                let startOfToday = calendar.startOfDay(for: now)
+                let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now.addingTimeInterval(86_400)
+                let tomorrowAwake = tomorrowStart.addingTimeInterval(Double(awakeStart * 60))
+                if tomorrowAwake > earliestStart {
+                    earliestStart = tomorrowAwake
+                }
+            }
 
             if let taskPause = task.pausedUntil, taskPause > earliestStart {
                 earliestStart = taskPause
@@ -127,7 +153,8 @@ public enum NagSlotPlanner {
                         sequenceIndex: seq,
                         nagIntervalMinutes: task.nagIntervalMinutes,
                         estimatedMinutes: task.estimatedMinutes,
-                        intensityTier: task.intensityTier
+                        intensityTier: task.intensityTier,
+                        firstStep: task.firstStep
                     )
                 )
                 seq += 1
@@ -292,13 +319,14 @@ public enum NagSlotPlanner {
         if slot.sequenceIndex == 1 {
             title = "Due Today: \(slot.taskTitle)"
         } else if slot.sequenceIndex <= 3 {
-            title = "Friendly Reminder (\(slot.estimatedMinutes)m): \(slot.taskTitle)"
+            title = "Quick one (\(slot.estimatedMinutes)m): \(slot.taskTitle)"
         } else {
-            title = "Still Open: \(slot.taskTitle)"
+            title = "\(slot.taskTitle) is still waiting — 2 min counts"
         }
 
         let intervalPhrase = ChoreTask.humanIntervalText(forMinutes: slot.nagIntervalMinutes, prefix: "Reminds every ")
-        let body = "\(slot.roomTitle) · ~\(slot.estimatedMinutes) min · \(intervalPhrase) until marked Done."
+        let stepPrefix = slot.firstStep.isEmpty ? "" : "▶ Start by: \(slot.firstStep) · "
+        let body = "\(stepPrefix)\(slot.roomTitle) · ~\(slot.estimatedMinutes) min · \(intervalPhrase) until marked Done."
         return (title, body)
     }
 }
@@ -324,20 +352,25 @@ public final class NagBudgetScheduler {
             title: "✓ Mark Done",
             options: [.authenticationRequired]
         )
-        let pause1hAction = UNNotificationAction(
-            identifier: NagNotificationConstants.actionPause1Hour,
-            title: "⏸ Pause 1h",
+        let start2mAction = UNNotificationAction(
+            identifier: NagNotificationConstants.actionStart2MinTimer,
+            title: "▶ 2-Min Timer",
+            options: [.foreground]
+        )
+        let snooze2hAction = UNNotificationAction(
+            identifier: NagNotificationConstants.actionSnooze2Hours,
+            title: "⏱ Later Today (2h)",
             options: []
         )
         let away3hAction = UNNotificationAction(
             identifier: NagNotificationConstants.actionAway3Hours,
-            title: "🏠 Away — Pause 3h",
+            title: "🏠 Away 3h",
             options: []
         )
 
         let category = UNNotificationCategory(
             identifier: NagNotificationConstants.categoryIdentifier,
-            actions: [doneAction, pause1hAction, away3hAction],
+            actions: [doneAction, start2mAction, snooze2hAction, away3hAction],
             intentIdentifiers: [],
             options: [.customDismissAction]
         )

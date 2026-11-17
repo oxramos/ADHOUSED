@@ -174,7 +174,21 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
             now: referenceDate
         )
 
-        let dueOnly = sorted.filter { $0.snapshot.isActionableToday || $0.task.hasActiveUndoGraceWindow(at: referenceDate) }
+        let rawDueOnly = sorted.filter { $0.snapshot.isActionableToday || $0.task.hasActiveUndoGraceWindow(at: referenceDate) }
+        let dueOnly: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)]
+        let activeCapacity = configuration.displayMode == .topDueQueue ? prefs.activeDailyCapacity(at: referenceDate) : nil
+        if let activeCapacity, !rawDueOnly.isEmpty {
+            let plan = DayPlanner.buildTodayPlan(
+                from: rawDueOnly,
+                capacity: activeCapacity,
+                memberID: activeMemberID,
+                now: referenceDate
+            )
+            let planIDs = plan.planIDSet
+            dueOnly = rawDueOnly.filter { $0.task.hasActiveUndoGraceWindow(at: referenceDate) || planIDs.contains($0.task.id) }
+        } else {
+            dueOnly = rawDueOnly
+        }
         let actionableDueCount = dueOnly.filter { !$0.task.hasActiveUndoGraceWindow(at: referenceDate) }.count
         let openFlexible = sorted.filter { $0.snapshot.isOpenFlexiblePickup && !$0.task.hasActiveUndoGraceWindow(at: referenceDate) }
         let dueAndFlexible = dueOnly + openFlexible
@@ -199,6 +213,9 @@ struct ADHOUSEDFocusProvider: AppIntentTimelineProvider {
             }
             if dueOnly.isEmpty && !openFlexible.isEmpty && configuration.displayMode == .topDueQueue {
                 return "WHEN ABLE · UP FOR GRABS"
+            }
+            if activeCapacity != nil && configuration.displayMode == .topDueQueue {
+                return "TODAY'S PLAN"
             }
             return header
         }()

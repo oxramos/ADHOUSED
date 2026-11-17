@@ -281,7 +281,7 @@ public enum FreshnessStage: String, Codable, CaseIterable, Sendable, Comparable 
 
     public var label: String {
         switch self {
-        case .needsAttentionNow: return "Overdue"
+        case .needsAttentionNow: return "Ready a while"
         case .dueToday: return "Due Today"
         case .warming: return "Due Soon"
         case .fresh: return "Done"
@@ -654,6 +654,15 @@ public enum ThemePreset: String, Codable, CaseIterable, Identifiable, Sendable {
             return false
         }
     }
+
+    public static let recommendedPresets: [ThemePreset] = [
+        .quietSanctuary,
+        .matchaOat,
+        .warmTactileBento,
+        .omarchyQuattro,
+        .omarchyCatppuccin,
+        .omarchyMatteBlack
+    ]
 }
 
 public enum ColorSchemePreference: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -830,6 +839,12 @@ public final class ChoreTask {
     public var pendingUndoCompletionID: UUID?
     public var pendingUndoExpiresAt: Date?
 
+    // Executive-Function Initiation Scaffolds & Non-Shame Freshness Reset Anchor
+    public var firstStep: String = ""
+    public var microStepsText: String = ""
+    public var freshnessAnchorDate: Date? = nil
+    public var cadenceSuggestionDismissedUntil: Date? = nil
+
     // CloudKit sync metadata
     public var ckSystemFields: Data?
 
@@ -859,6 +874,10 @@ public final class ChoreTask {
         currentTurnIndex: Int = 0,
         claimedByMemberID: UUID? = nil,
         claimedExpiresAt: Date? = nil,
+        firstStep: String = "",
+        microStepsText: String = "",
+        freshnessAnchorDate: Date? = nil,
+        cadenceSuggestionDismissedUntil: Date? = nil,
         createdAt: Date = .now
     ) {
         self.id = id
@@ -895,6 +914,10 @@ public final class ChoreTask {
         self.claimedExpiresAt = claimedExpiresAt
         self.pendingUndoCompletionID = nil
         self.pendingUndoExpiresAt = nil
+        self.firstStep = firstStep
+        self.microStepsText = microStepsText
+        self.freshnessAnchorDate = freshnessAnchorDate
+        self.cadenceSuggestionDismissedUntil = cadenceSuggestionDismissedUntil
         self.ckSystemFields = nil
     }
 
@@ -1078,6 +1101,25 @@ public final class ChoreTask {
     public var isQuickLowSpoonWin: Bool {
         energyLevel == .lowSpoons || estimatedMinutes <= 5
     }
+
+    public var microSteps: [String] {
+        get {
+            microStepsText
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        set {
+            microStepsText = newValue
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: "\n")
+        }
+    }
+
+    public var effectiveFreshnessAnchor: Date? {
+        [lastCompletedAt, freshnessAnchorDate].compactMap { $0 }.max()
+    }
 }
 
 @Model
@@ -1094,7 +1136,10 @@ public final class CompletionRecord {
     public var previousDeferredUntilDate: Date?
     public var previousClaimedByMemberID: UUID? = nil
     public var previousClaimedExpiresAt: Date? = nil
+    public var previousDeferralCount: Int = 0
+    public var previousFreshnessAnchorDate: Date? = nil
     public var sprintSecondsElapsed: Int?
+    public var isPartial: Bool = false
 
     public init(
         id: UUID = UUID(),
@@ -1108,7 +1153,10 @@ public final class CompletionRecord {
         previousDeferredUntilDate: Date? = nil,
         previousClaimedByMemberID: UUID? = nil,
         previousClaimedExpiresAt: Date? = nil,
-        sprintSecondsElapsed: Int? = nil
+        previousDeferralCount: Int = 0,
+        previousFreshnessAnchorDate: Date? = nil,
+        sprintSecondsElapsed: Int? = nil,
+        isPartial: Bool = false
     ) {
         self.id = id
         self.taskID = taskID
@@ -1121,7 +1169,10 @@ public final class CompletionRecord {
         self.previousDeferredUntilDate = previousDeferredUntilDate
         self.previousClaimedByMemberID = previousClaimedByMemberID
         self.previousClaimedExpiresAt = previousClaimedExpiresAt
+        self.previousDeferralCount = previousDeferralCount
+        self.previousFreshnessAnchorDate = previousFreshnessAnchorDate
         self.sprintSecondsElapsed = sprintSecondsElapsed
+        self.isPartial = isPartial
     }
 }
 
@@ -1438,6 +1489,57 @@ public struct OpenChoresDigestConfig: Codable, Equatable, Sendable {
     }
 }
 
+public struct DailyCapacity: Codable, Equatable, Sendable {
+    public enum Energy: String, Codable, CaseIterable, Identifiable, Sendable {
+        case low
+        case medium
+        case high
+
+        public var id: String { rawValue }
+
+        public var title: String {
+            switch self {
+            case .low: return "Low Energy"
+            case .medium: return "Steady"
+            case .high: return "High Focus"
+            }
+        }
+
+        public var shortChipLabel: String {
+            switch self {
+            case .low: return "🌱 Low"
+            case .medium: return "🔋 Steady"
+            case .high: return "🔥 High"
+            }
+        }
+    }
+
+    public var energy: Energy
+    public var minutesAvailable: Int? // nil = no limit
+    public var dayStart: Date
+
+    public init(
+        energy: Energy,
+        minutesAvailable: Int?,
+        dayStart: Date = Calendar.current.startOfDay(for: .now)
+    ) {
+        self.energy = energy
+        self.minutesAvailable = minutesAvailable
+        self.dayStart = dayStart
+    }
+
+    public func isCurrentDay(at now: Date = .now, calendar: Calendar = .current) -> Bool {
+        calendar.isDate(dayStart, inSameDayAs: now)
+    }
+
+    public var chipSummary: String {
+        if let mins = minutesAvailable {
+            return "\(energy.shortChipLabel) · \(mins)m"
+        }
+        return energy.shortChipLabel
+    }
+}
+
 /// Shared preferences synchronized instantaneously between App, Widgets, and Live Activities.
 @Observable
 public final class ADHOUSEDPreferences: @unchecked Sendable {
@@ -1463,6 +1565,10 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
         static let cloudShareZoneOwnerName = "adhoused.cloudShareZoneOwnerName"
         static let isAcceptedCloudShareParticipant = "adhoused.isAcceptedCloudShareParticipant"
         static let cloudShareURLString = "adhoused.cloudShareURLString"
+        static let dailyCapacityJSON = "adhoused.dailyCapacityJSON"
+        static let lastAppOpenedAt = "adhoused.lastAppOpenedAt"
+        static let freshStartDismissedUntil = "adhoused.freshStartDismissedUntil"
+        static let pendingSprintLaunchTaskID = "adhoused.pendingSprintLaunchTaskID"
     }
 
     public var themePreset: ThemePreset {
@@ -1549,6 +1655,43 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
         didSet { defaults.set(cloudShareURLString, forKey: Keys.cloudShareURLString) }
     }
 
+    public var dailyCapacity: DailyCapacity? {
+        didSet {
+            if let dailyCapacity, let encoded = try? JSONEncoder().encode(dailyCapacity) {
+                defaults.set(encoded, forKey: Keys.dailyCapacityJSON)
+            } else {
+                defaults.removeObject(forKey: Keys.dailyCapacityJSON)
+            }
+        }
+    }
+
+    public var lastAppOpenedAt: Date? {
+        didSet {
+            if let lastAppOpenedAt {
+                defaults.set(lastAppOpenedAt, forKey: Keys.lastAppOpenedAt)
+            } else {
+                defaults.removeObject(forKey: Keys.lastAppOpenedAt)
+            }
+        }
+    }
+
+    /// Previous app open timestamp recorded at the start of the active session before updating `lastAppOpenedAt`.
+    public var previousAppOpenedAt: Date?
+
+    public var freshStartDismissedUntil: Date? {
+        didSet {
+            if let freshStartDismissedUntil {
+                defaults.set(freshStartDismissedUntil, forKey: Keys.freshStartDismissedUntil)
+            } else {
+                defaults.removeObject(forKey: Keys.freshStartDismissedUntil)
+            }
+        }
+    }
+
+    public var pendingSprintLaunchTaskID: UUID? {
+        didSet { defaults.set(pendingSprintLaunchTaskID?.uuidString, forKey: Keys.pendingSprintLaunchTaskID) }
+    }
+
     public init(defaults: UserDefaults = SharedAppGroup.sharedUserDefaults) {
         self.defaults = defaults
         self.themePreset = ThemePreset(rawValue: defaults.string(forKey: Keys.themePreset) ?? "") ?? .quietSanctuary
@@ -1597,6 +1740,20 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
         self.cloudShareZoneOwnerName = defaults.string(forKey: Keys.cloudShareZoneOwnerName)
         self.isAcceptedCloudShareParticipant = defaults.bool(forKey: Keys.isAcceptedCloudShareParticipant)
         self.cloudShareURLString = defaults.string(forKey: Keys.cloudShareURLString)
+        if let data = defaults.data(forKey: Keys.dailyCapacityJSON),
+           let decoded = try? JSONDecoder().decode(DailyCapacity.self, from: data) {
+            self.dailyCapacity = decoded
+        } else {
+            self.dailyCapacity = nil
+        }
+        self.lastAppOpenedAt = defaults.object(forKey: Keys.lastAppOpenedAt) as? Date
+        self.previousAppOpenedAt = self.lastAppOpenedAt
+        self.freshStartDismissedUntil = defaults.object(forKey: Keys.freshStartDismissedUntil) as? Date
+        if let str = defaults.string(forKey: Keys.pendingSprintLaunchTaskID) {
+            self.pendingSprintLaunchTaskID = UUID(uuidString: str)
+        } else {
+            self.pendingSprintLaunchTaskID = nil
+        }
     }
 
     // MARK: - Theme Overrides Helpers
@@ -1668,6 +1825,13 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
         }
     }
 
+    public func activeDailyCapacity(at now: Date = .now, calendar: Calendar = .current) -> DailyCapacity? {
+        guard let dailyCapacity, dailyCapacity.isCurrentDay(at: now, calendar: calendar) else {
+            return nil
+        }
+        return dailyCapacity
+    }
+
     public func reloadFromSharedDefaults() {
         if let preset = ThemePreset(rawValue: defaults.string(forKey: Keys.themePreset) ?? "") {
             themePreset = preset
@@ -1710,5 +1874,18 @@ public final class ADHOUSEDPreferences: @unchecked Sendable {
         cloudShareZoneOwnerName = defaults.string(forKey: Keys.cloudShareZoneOwnerName)
         isAcceptedCloudShareParticipant = defaults.bool(forKey: Keys.isAcceptedCloudShareParticipant)
         cloudShareURLString = defaults.string(forKey: Keys.cloudShareURLString)
+        if let data = defaults.data(forKey: Keys.dailyCapacityJSON),
+           let decoded = try? JSONDecoder().decode(DailyCapacity.self, from: data) {
+            dailyCapacity = decoded
+        } else {
+            dailyCapacity = nil
+        }
+        lastAppOpenedAt = defaults.object(forKey: Keys.lastAppOpenedAt) as? Date
+        freshStartDismissedUntil = defaults.object(forKey: Keys.freshStartDismissedUntil) as? Date
+        if let str = defaults.string(forKey: Keys.pendingSprintLaunchTaskID) {
+            pendingSprintLaunchTaskID = UUID(uuidString: str)
+        } else {
+            pendingSprintLaunchTaskID = nil
+        }
     }
 }

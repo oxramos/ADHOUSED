@@ -48,6 +48,9 @@ public struct HouseholdBackupPayload: Codable, Sendable {
         public let claimedExpiresAt: Date?
         public let totalCompletionsCount: Int
         public let deferralCount: Int
+        public let firstStep: String?
+        public let microStepsText: String?
+        public let freshnessAnchorDate: Date?
     }
 
     public let exportedAt: Date
@@ -518,6 +521,9 @@ public final class HouseholdCloudSyncService {
         record["lastCompletedByMemberID"] = task.lastCompletedByMemberID?.uuidString as CKRecordValue?
         record["pausedUntil"] = task.pausedUntil as CKRecordValue?
         record["deferredUntilDate"] = task.deferredUntilDate as CKRecordValue?
+        record["firstStep"] = task.firstStep as CKRecordValue
+        record["microStepsText"] = task.microStepsText as CKRecordValue
+        record["freshnessAnchorDate"] = task.freshnessAnchorDate as CKRecordValue?
     }
 
     private func applyTaskRecord(_ record: CKRecord, to task: ChoreTask) {
@@ -555,6 +561,9 @@ public final class HouseholdCloudSyncService {
         }
         task.pausedUntil = record["pausedUntil"] as? Date
         task.deferredUntilDate = record["deferredUntilDate"] as? Date
+        if let step = record["firstStep"] as? String { task.firstStep = step }
+        if let micro = record["microStepsText"] as? String { task.microStepsText = micro }
+        task.freshnessAnchorDate = record["freshnessAnchorDate"] as? Date
         task.updatedAt = (record["updatedAt"] as? Date) ?? .now
     }
 
@@ -624,7 +633,10 @@ public final class HouseholdCloudSyncService {
                     claimedByMemberID: $0.claimedByMemberID,
                     claimedExpiresAt: $0.claimedExpiresAt,
                     totalCompletionsCount: $0.totalCompletionsCount,
-                    deferralCount: $0.deferralCount
+                    deferralCount: $0.deferralCount,
+                    firstStep: $0.firstStep,
+                    microStepsText: $0.microStepsText,
+                    freshnessAnchorDate: $0.freshnessAnchorDate
                 )
             },
             vacationBreaks: prefs.vacationBreaks,
@@ -716,6 +728,9 @@ public final class HouseholdCloudSyncService {
                 existing.deferredUntilDate = dto.deferredUntilDate
                 existing.totalCompletionsCount = max(existing.totalCompletionsCount, dto.totalCompletionsCount)
                 existing.deferralCount = max(existing.deferralCount, dto.deferralCount)
+                if let step = dto.firstStep { existing.firstStep = step }
+                if let micro = dto.microStepsText { existing.microStepsText = micro }
+                existing.freshnessAnchorDate = dto.freshnessAnchorDate
                 existing.updatedAt = dto.updatedAt ?? .now
             } else {
                 let t = ChoreTask(
@@ -740,7 +755,10 @@ public final class HouseholdCloudSyncService {
                     assignmentMode: AssignmentMode(rawValue: dto.assignmentModeRaw) ?? .anyone,
                     currentTurnIndex: dto.currentTurnIndex,
                     claimedByMemberID: dto.claimedByMemberID,
-                    claimedExpiresAt: dto.claimedExpiresAt
+                    claimedExpiresAt: dto.claimedExpiresAt,
+                    firstStep: dto.firstStep ?? "",
+                    microStepsText: dto.microStepsText ?? "",
+                    freshnessAnchorDate: dto.freshnessAnchorDate
                 )
                 t.isArchived = dto.isArchived
                 t.fixedWeekdaysCSV = dto.fixedWeekdaysCSV

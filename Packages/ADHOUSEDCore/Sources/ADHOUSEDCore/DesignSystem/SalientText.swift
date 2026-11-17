@@ -49,6 +49,7 @@ public enum SalientTextFormatter {
 
 public struct SalientText: View {
     @Environment(\.adhousedTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     public let text: String
     public var bionicEnabled: Bool?
     public var style: ThemeTextStyle?
@@ -74,7 +75,7 @@ public struct SalientText: View {
 
     public var body: some View {
         let activeBionic = bionicEnabled ?? ADHOUSEDPreferences.shared.bionicReadingEnabled
-        let resolvedFont = style.map { theme.font($0) } ?? font
+        let resolvedFont = style.map { theme.font($0, dynamicTypeSize: dynamicTypeSize) } ?? font
         let baseTracking = style.map { theme.tracking(for: $0) } ?? (theme.fontDesign == .monospaced ? -0.15 : 0)
 
         Text(SalientTextFormatter.format(text, bionicEnabled: activeBionic, baseFont: resolvedFont))

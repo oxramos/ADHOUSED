@@ -25,6 +25,7 @@ struct HouseholdAndThemeSettingsView: View {
     @State private var showingVacationBreakSheet: Bool = false
     @State private var statusBannerMessage: String? = nil
     @State private var currentAlternateIconName: String? = nil
+    @State private var showAllThemes: Bool = false
 
     private struct AppIconChoiceItem: Identifiable {
         let iconName: String?
@@ -100,7 +101,7 @@ struct HouseholdAndThemeSettingsView: View {
                 theme.canvasBackground.ignoresSafeArea()
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 14) {
                         if let msg = statusBannerMessage {
                             Text(msg)
                                 .themeFont(.captionStrong, in: theme)
@@ -112,17 +113,78 @@ struct HouseholdAndThemeSettingsView: View {
                         }
 
                         partnerAndCloudSummaryCard
-                        quietAndLayoutSection
-                        themeStudioGallerySection
-                        iconFlavorAndAppIconSection
+
+                        settingsHubGroupHeader("APPEARANCE & PERSONALIZATION")
+
+                        NavigationLink {
+                            settingsSubpage(title: "Themes & Colors") {
+                                themeStudioGallerySection
+                            }
+                        } label: {
+                            settingsHubRow(
+                                icon: "paintpalette.fill",
+                                tint: theme.accentPrimary,
+                                title: "Color Themes & Customizer",
+                                subtitle: "\(prefs.themePreset.title) · \(prefs.colorSchemePreference.title)"
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        NavigationLink {
+                            settingsSubpage(title: "Icons & App Icon") {
+                                iconFlavorAndAppIconSection
+                            }
+                        } label: {
+                            settingsHubRow(
+                                icon: "square.grid.2x2.fill",
+                                tint: theme.accentSecondary,
+                                title: "Icon Style & Home Screen Icon",
+                                subtitle: prefs.iconStylePreference.title
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        settingsHubGroupHeader("FOCUS & ACCESSIBILITY")
+
+                        NavigationLink {
+                            settingsSubpage(title: "Focus & Layout") {
+                                quietAndLayoutSection
+                            }
+                        } label: {
+                            settingsHubRow(
+                                icon: "eye.fill",
+                                tint: theme.freshColor,
+                                title: "Quiet Mode, Layout & Reading",
+                                subtitle: "\(prefs.quietModeEnabled ? "Quiet Mode On" : prefs.layoutMode.title)\(prefs.bionicReadingEnabled ? " · Bold Word Starts" : "")"
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        settingsHubGroupHeader("REMINDERS & BREAKS")
+
+                        NavigationLink {
+                            settingsSubpage(title: "Reminders & Weekly Ping") {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    daytimeReminderWindowSection
+                                    openChoresDigestSection
+                                }
+                            }
+                        } label: {
+                            settingsHubRow(
+                                icon: "bell.badge.fill",
+                                tint: theme.dueNowColor,
+                                title: "Daytime Hours & Weekly Summary",
+                                subtitle: "\(NagBudgetScheduler.shared.scheduledSlotCount) alerts scheduled · \(prefs.openChoresDigestConfig.summaryText)"
+                            )
+                        }
+                        .buttonStyle(.plain)
+
                         vacationAndBreakSection
-                        openChoresDigestSection
-                        daytimeReminderWindowSection
                     }
                     .padding(18)
                 }
             }
-            .navigationTitle("Themes, Icons & Home")
+            .navigationTitle("Home & Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -135,15 +197,11 @@ struct HouseholdAndThemeSettingsView: View {
             }
             .sheet(isPresented: $showingPartnerSharing) {
                 PartnerSharingSheet(session: session, prefs: prefs)
-                    .fontDesign(theme.fontDesign)
-                    .environment(\.adhousedTheme, theme)
-                    .preferredColorScheme(theme.isDark ? .dark : .light)
+                    .themedSheet(theme)
             }
             .sheet(isPresented: $showingVacationBreakSheet) {
                 VacationBreakSheet(session: session, prefs: prefs)
-                    .fontDesign(theme.fontDesign)
-                    .environment(\.adhousedTheme, theme)
-                    .preferredColorScheme(theme.isDark ? .dark : .light)
+                    .themedSheet(theme)
             }
             .onAppear {
                 #if canImport(UIKit)
@@ -152,6 +210,47 @@ struct HouseholdAndThemeSettingsView: View {
                 HouseholdCloudSyncService.shared.refreshAvailability()
             }
         }
+    }
+
+    private func settingsHubGroupHeader(_ title: String) -> some View {
+        Text(theme.hudTag(title))
+            .themeFont(.microTag, in: theme)
+            .foregroundStyle(theme.secondaryInk)
+            .padding(.top, 4)
+    }
+
+    private func settingsHubRow(icon: String, tint: Color, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            ChoreIconBadgeView(iconSymbol: icon, tint: tint, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .themeFont(.subheadlineStrong, in: theme)
+                    .foregroundStyle(theme.primaryInk)
+                Text(subtitle)
+                    .themeFont(.caption, in: theme)
+                    .foregroundStyle(theme.secondaryInk)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(theme.secondaryInk)
+        }
+        .padding(13)
+        .frame(minHeight: 62)
+        .adhousedCard(compact: true)
+    }
+
+    private func settingsSubpage<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        ZStack {
+            theme.canvasBackground.ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                content()
+                    .padding(18)
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     // MARK: - 1. Partner & iCloud Sharing Quick Card
@@ -317,10 +416,16 @@ struct HouseholdAndThemeSettingsView: View {
                     .themeFont(.microTag, in: theme)
                     .foregroundStyle(theme.secondaryInk)
                 Spacer()
-                Text("\(ThemePreset.allCases.count) Themes")
+                Text(showAllThemes ? "\(ThemePreset.allCases.count) Themes" : "6 Curated")
                     .themeFont(.captionStrong, in: theme)
                     .foregroundStyle(theme.accentPrimary)
             }
+
+            Picker("Theme Collection", selection: $showAllThemes) {
+                Text("Recommended (6)").tag(false)
+                Text("All \(ThemePreset.allCases.count) Themes").tag(true)
+            }
+            .pickerStyle(.segmented)
 
             VStack(alignment: .leading, spacing: 6) {
                 Picker("Appearance", selection: $prefs.colorSchemePreference) {
@@ -365,14 +470,30 @@ struct HouseholdAndThemeSettingsView: View {
             }
             .buttonStyle(.plain)
 
-            ForEach(ThemeFamily.allCases) { family in
+            if showAllThemes {
+                ForEach(ThemeFamily.allCases) { family in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(family.sectionHeader)
+                            .themeFont(.microTag, in: theme)
+                            .foregroundStyle(theme.accentPrimary)
+                            .padding(.top, 6)
+
+                        ForEach(family.presets) { preset in
+                            themeGalleryRow(preset)
+                        }
+                    }
+                }
+            } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(family.sectionHeader)
+                    Text("CURATED FAVORITES")
                         .themeFont(.microTag, in: theme)
                         .foregroundStyle(theme.accentPrimary)
-                        .padding(.top, 6)
+                        .padding(.top, 4)
 
-                    ForEach(family.presets) { preset in
+                    if !ThemePreset.recommendedPresets.contains(prefs.themePreset) {
+                        themeGalleryRow(prefs.themePreset)
+                    }
+                    ForEach(ThemePreset.recommendedPresets) { preset in
                         themeGalleryRow(preset)
                     }
                 }

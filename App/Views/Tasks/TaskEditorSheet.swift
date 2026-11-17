@@ -7,11 +7,16 @@ struct TaskEditorSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
+    @Query(sort: \CompletionRecord.completedAt, order: .reverse) private var completions: [CompletionRecord]
+
     let existingTask: ChoreTask?
     let members: [HouseholdMember]
     let householdID: UUID
 
     @State private var title: String = ""
+    @State private var firstStep: String = ""
+    @State private var microStepsText: String = ""
+    @State private var showMoreOptions: Bool = false
     @State private var iconSymbol: String = "sparkles"
     @State private var room: RoomCategory = .kitchen
     @State private var scheduleMode: ScheduleMode = .rollingFromLastDone
@@ -54,15 +59,46 @@ struct TaskEditorSheet: View {
                         titleAndIconCard
                         recurrenceCard
                         effortAndTimeCard
-                        persistentReminderCard
-                        if members.count > 1 || scheduleMode == .flexibleWhenAble {
-                            householdAssignmentCard
+
+                        Button {
+                            HapticsEngine.shared.playMechanicalTap()
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showMoreOptions.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: showMoreOptions ? "chevron.down.circle.fill" : "slider.horizontal.3")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(theme.accentPrimary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("More Options (Reminders, Sharing & Pause)")
+                                        .themeFont(.subheadlineStrong, in: theme)
+                                        .foregroundStyle(theme.primaryInk)
+                                    Text(moreOptionsSummary)
+                                        .themeFont(.caption, in: theme)
+                                        .foregroundStyle(theme.secondaryInk)
+                                }
+                                Spacer()
+                            }
+                            .padding(14)
+                            .adhousedCard(compact: true)
                         }
-                        if existingTask == nil {
-                            saveToCatalogOptionCard
+                        .buttonStyle(.plain)
+
+                        if showMoreOptions {
+                            persistentReminderCard
+                            if members.count > 1 || scheduleMode == .flexibleWhenAble {
+                                householdAssignmentCard
+                            }
+                            if existingTask == nil {
+                                saveToCatalogOptionCard
+                            }
+                            if existingTask != nil {
+                                singleChorePauseCard
+                            }
                         }
+
                         if let existingTask {
-                            singleChorePauseCard
                             archiveDeleteCard(existingTask)
                         }
                     }
@@ -133,6 +169,24 @@ struct TaskEditorSheet: View {
             TextField("e.g., Wash bedsheets, Water plants, Clean desk…", text: $title)
                 .themeFont(.cardTitle, in: theme)
                 .adhousedInputField()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("TINY FIRST STEP (OPTIONAL 10-SEC STARTER)")
+                    .themeFont(.microTag, in: theme)
+                    .foregroundStyle(theme.secondaryInk)
+                TextField("e.g., Put on a podcast and grab the spray", text: $firstStep)
+                    .themeFont(.body, in: theme)
+                    .adhousedInputField()
+
+                Text("MICRO-STEPS (OPTIONAL, ONE PER LINE)")
+                    .themeFont(.microTag, in: theme)
+                    .foregroundStyle(theme.secondaryInk)
+                    .padding(.top, 4)
+                TextField("Clear mugs\nWipe counter\nQuick sweep", text: $microStepsText, axis: .vertical)
+                    .lineLimit(2...5)
+                    .themeFont(.caption, in: theme)
+                    .adhousedInputField()
+            }
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
@@ -305,6 +359,31 @@ struct TaskEditorSheet: View {
                     .foregroundStyle(isSelected ? theme.onWarming : theme.primaryInk)
                     .buttonStyle(.plain)
                 }
+            }
+
+            if let existingTask,
+               let learned = InsightsEngine.learnedDuration(for: existingTask, completions: completions),
+               learned.suggestedMinutes != estimatedMinutes {
+                Button {
+                    HapticsEngine.shared.playMechanicalTap()
+                    estimatedMinutes = learned.suggestedMinutes
+                    energyLevel = learned.suggestedMinutes <= 5 ? .lowSpoons : (learned.suggestedMinutes <= 15 ? .steady : .deepClean)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("Use your ~\(learned.suggestedMinutes)m average (from \(learned.sampleCount) timed runs)")
+                            .themeFont(.captionStrong, in: theme)
+                    }
+                    .foregroundStyle(theme.accentPrimary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 6 : 10, style: .continuous)
+                            .fill(theme.accentPrimary.opacity(theme.isDark ? 0.16 : 0.10))
+                    )
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(15)
@@ -686,6 +765,12 @@ struct TaskEditorSheet: View {
         .adhousedCard(compact: true)
     }
 
+    private var moreOptionsSummary: String {
+        let reminderText = remindersEnabled ? "Alerts on (\(nagIntervalMinutes)m)" : "Alerts off"
+        let pauseText = isChorePausedUntilDate ? " · Paused" : ""
+        return "\(reminderText)\(pauseText)"
+    }
+
     private func populateIfEditing() {
         guard let t = existingTask else {
             selectedOwnerID = members.first?.id
@@ -695,6 +780,8 @@ struct TaskEditorSheet: View {
             return
         }
         title = t.title
+        firstStep = t.firstStep
+        microStepsText = t.microStepsText
         iconSymbol = t.iconSymbol
         room = t.room
         scheduleMode = t.scheduleMode
@@ -714,9 +801,13 @@ struct TaskEditorSheet: View {
         if let paused = t.pausedUntil, paused > .now {
             isChorePausedUntilDate = true
             chorePausedUntil = paused
+            showMoreOptions = true
         } else {
             isChorePausedUntilDate = false
             chorePausedUntil = Date.now.addingTimeInterval(2 * 86_400)
+        }
+        if t.intensityTier == .cutoffSystemAlarm || t.assignmentMode != .anyone {
+            showMoreOptions = true
         }
     }
 
@@ -738,8 +829,13 @@ struct TaskEditorSheet: View {
             assignedIDs = members.map(\.id)
         }
 
+        let trimmedFirstStep = firstStep.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedMicroSteps = microStepsText.trimmingCharacters(in: .whitespacesAndNewlines)
+
         if let task = existingTask {
             task.title = trimmed
+            task.firstStep = trimmedFirstStep
+            task.microStepsText = trimmedMicroSteps
             task.iconSymbol = iconSymbol
             task.room = room
             task.scheduleMode = scheduleMode
@@ -779,7 +875,9 @@ struct TaskEditorSheet: View {
                 intensityTier: intensityTier,
                 alarmCutoffMinutes: alarmCutoffHour * 60,
                 assignmentMode: assignmentMode,
-                assignedMemberIDs: assignedIDs
+                assignedMemberIDs: assignedIDs,
+                firstStep: trimmedFirstStep,
+                microStepsText: trimmedMicroSteps
             )
             newTask.claimedByMemberID = claimedByMemberID
             newTask.claimedExpiresAt = claimedByMemberID != nil ? newTask.defaultClaimExpirationDate(from: .now) : nil
@@ -799,7 +897,8 @@ struct TaskEditorSheet: View {
                     suggestedNagMinutes: nagIntervalMinutes,
                     suggestedTier: intensityTier,
                     recommendedByDefault: false,
-                    isCustom: true
+                    isCustom: true,
+                    firstStep: trimmedFirstStep
                 )
                 ADHOUSEDPreferences.shared.addOrUpdateCustomCatalogTemplate(tpl)
             }

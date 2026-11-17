@@ -5,27 +5,21 @@ struct FreshnessBatteryStreamView: View {
     @Environment(\.adhousedTheme) private var theme
     @Bindable var session: AppSessionViewModel
 
-    let tasks: [ChoreTask]
+    let snapshot: DashboardSnapshot
     let members: [HouseholdMember]
     let activeMember: HouseholdMember?
 
     @State private var showStillFreshDrawer: Bool = false
 
     private var prioritizedStream: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
-        let visible = tasks.filter { task in
-            guard !task.isArchived else { return false }
-            if let room = session.selectedRoom, task.room != room {
-                return false
-            }
-            if session.lowSpoonsFilterEnabled && !task.isQuickLowSpoonWin {
-                return false
-            }
-            if !session.showEveryoneChores && members.count > 1 && !task.isActionable(forMemberID: activeMember?.id) && !task.isFlexibleWhenAble {
+        snapshot.prioritizedFiltered.filter { pair in
+            if !session.showEveryoneChores && members.count > 1 &&
+                !pair.task.isActionable(forMemberID: activeMember?.id) &&
+                !pair.task.isFlexibleWhenAble {
                 return false
             }
             return true
         }
-        return FreshnessCalculator.sortedByUrgency(tasks: visible, forMemberID: activeMember?.id)
     }
 
     var body: some View {
@@ -87,7 +81,9 @@ struct FreshnessBatteryStreamView: View {
                         snapshot: pair.snapshot,
                         members: members,
                         activeMember: activeMember,
-                        displayStyle: .batteryStreamRow
+                        displayStyle: .batteryStreamRow,
+                        learnedInsight: snapshot.learnedDurationsByTaskID[pair.task.id],
+                        cadenceSuggestion: snapshot.cadenceSuggestionsByTaskID[pair.task.id]
                     )
                 }
             }

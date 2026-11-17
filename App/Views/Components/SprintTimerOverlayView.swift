@@ -2,15 +2,61 @@ import SwiftUI
 import SwiftData
 import ADHOUSEDCore
 
+private struct TimeTimerWedgeShape: Shape {
+    var progress: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = min(rect.width, rect.height) * 0.5
+        let clamped = max(0.0, min(1.0, progress))
+        path.move(to: center)
+        path.addArc(
+            center: center,
+            radius: radius,
+            startAngle: .degrees(-90),
+            endAngle: .degrees(-90 + 360.0 * clamped),
+            clockwise: false
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
 struct SprintTimerOverlayView: View {
     @Environment(\.adhousedTheme) private var theme
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Bindable var session: AppSessionViewModel
     let task: ChoreTask
 
+    @State private var checkedSteps: Set<String> = []
+    @State private var useWedgeVisual: Bool = false
+    @State private var didPlayHalfwayCue: Bool = false
     private let presetMinutes = [2, 5, 10, 15]
+
+    private var timerChecklistItems: [String] {
+        var items: [String] = []
+        if !task.firstStep.isEmpty {
+            items.append(task.firstStep)
+        }
+        for step in task.microSteps where step != task.firstStep {
+            items.append(step)
+        }
+        return items
+    }
+
+    private var elapsedSecondsIfActive: Int? {
+        guard let active = session.activeSprint, active.taskID == task.id else { return nil }
+        return max(1, Int(Date().timeIntervalSince(active.startedAt)))
+    }
 
     var body: some View {
         ZStack {
@@ -23,11 +69,20 @@ struct SprintTimerOverlayView: View {
                             .themeFont(.microTag, in: theme)
                             .foregroundStyle(theme.warmingColor)
                         Spacer()
+                        Picker("Timer Style", selection: $useWedgeVisual) {
+                            Image(systemName: "circle.dotted").tag(false)
+                            Image(systemName: "chart.pie.fill").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 96)
+                        .accessibilityLabel("Switch between ring and visual time wedge")
+
                         Button("Minimize") {
                             dismiss()
                         }
                         .themeFont(.subheadlineStrong, in: theme)
                         .foregroundStyle(theme.secondaryInk)
+                        .padding(.leading, 8)
                     }
 
                     VStack(spacing: 6) {
@@ -52,38 +107,81 @@ struct SprintTimerOverlayView: View {
                         let progress = totalSec > 0 ? (remSec / totalSec) : 1.0
                         let mins = Int(remSec) / 60
                         let secs = Int(remSec) % 60
+                        let crossedHalfway = active != nil && progress <= 0.5 && remSec > 10
+                        let activeColor = progress > 0.3 ? theme.accentPrimary : theme.dueNowColor
 
-                        ZStack {
-                            Circle()
-                                .stroke(theme.canvasSecondary, lineWidth: 15)
-                                .frame(width: 192, height: 192)
+                        VStack(spacing: 12) {
+                            ZStack {
+                                if useWedgeVisual {
+                                    Circle()
+                                        .fill(theme.canvasSecondary)
+                                        .frame(width: 192, height: 192)
 
-                            Circle()
-                                .trim(from: 0, to: max(0.02, progress))
-                                .stroke(
-                                    progress > 0.3 ? theme.accentPrimary : theme.dueNowColor,
-                                    style: StrokeStyle(lineWidth: 15, lineCap: .round)
+                                    TimeTimerWedgeShape(progress: max(0.015, progress))
+                                        .fill(activeColor.opacity(0.28))
+                                        .frame(width: 192, height: 192)
+                                        .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
+
+                                    Circle()
+                                        .stroke(activeColor.opacity(0.65), lineWidth: 4)
+                                        .frame(width: 192, height: 192)
+                                } else {
+                                    Circle()
+                                        .stroke(theme.canvasSecondary, lineWidth: 15)
+                                        .frame(width: 192, height: 192)
+
+                                    Circle()
+                                        .trim(from: 0, to: max(0.02, progress))
+                                        .stroke(
+                                            activeColor,
+                                            style: StrokeStyle(lineWidth: 15, lineCap: .round)
+                                        )
+                                        .rotationEffect(.degrees(-90))
+                                        .frame(width: 192, height: 192)
+                                        .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
+                                }
+
+                                VStack(spacing: 5) {
+                                    ChoreIconBadgeView(
+                                        iconSymbol: task.iconSymbol,
+                                        tint: theme.accentPrimary,
+                                        size: 34
+                                    )
+                                    Text(String(format: "%02d:%02d", mins, secs))
+                                        .font(.system(size: 40, weight: .black, design: theme.isTerminalHUD ? .monospaced : .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(theme.primaryInk)
+                                    Text(remSec > 0 ? (crossedHalfway ? "HALFWAY THERE" : "IN PROGRESS") : "TIME'S UP")
+                                        .themeFont(.microTag, in: theme)
+                                        .foregroundStyle(remSec > 0 ? theme.secondaryInk : theme.dueNowColor)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            .onChange(of: crossedHalfway) { _, nowCrossed in
+                                if nowCrossed && !didPlayHalfwayCue {
+                                    didPlayHalfwayCue = true
+                                    HapticsEngine.shared.playMechanicalTap()
+                                }
+                            }
+
+                            if active != nil && remSec <= 30 {
+                                Button {
+                                    didPlayHalfwayCue = false
+                                    session.extendActiveSprint(additionalMinutes: 2)
+                                } label: {
+                                    Label("+2 Min (Keep Going)", systemImage: "plus.circle.fill")
+                                        .themeFont(.pillLabel, in: theme)
+                                        .padding(.horizontal, 14)
+                                        .frame(minHeight: 38)
+                                }
+                                .buttonStyle(
+                                    TactileActionButtonStyle(
+                                        fill: theme.warmingColor,
+                                        foreground: theme.onWarming
+                                    )
                                 )
-                                .rotationEffect(.degrees(-90))
-                                .frame(width: 192, height: 192)
-                                .animation(.linear(duration: 0.25), value: progress)
-
-                            VStack(spacing: 5) {
-                                ChoreIconBadgeView(
-                                    iconSymbol: task.iconSymbol,
-                                    tint: theme.accentPrimary,
-                                    size: 34
-                                )
-                                Text(String(format: "%02d:%02d", mins, secs))
-                                    .font(.system(size: 40, weight: .black, design: theme.isTerminalHUD ? .monospaced : .rounded))
-                                    .monospacedDigit()
-                                    .foregroundStyle(theme.primaryInk)
-                                Text(remSec > 0 ? "IN PROGRESS" : "TIME'S UP")
-                                    .themeFont(.microTag, in: theme)
-                                    .foregroundStyle(remSec > 0 ? theme.secondaryInk : theme.dueNowColor)
                             }
                         }
-                        .padding(.vertical, 4)
                     }
 
                     HStack(spacing: 8) {
@@ -91,6 +189,7 @@ struct SprintTimerOverlayView: View {
                             let activeSecs = session.activeSprint?.taskID == task.id ? session.activeSprint?.durationSeconds : nil
                             let isCurrent = (activeSecs ?? (task.sprintDurationMinutes * 60)) == mins * 60
                             Button {
+                                didPlayHalfwayCue = false
                                 task.sprintDurationMinutes = mins
                                 try? modelContext.save()
                                 session.startBeatTheClockSprint(for: task, minutes: mins)
@@ -108,19 +207,57 @@ struct SprintTimerOverlayView: View {
                             )
                         }
                     }
+
+                    if !timerChecklistItems.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(theme.hudTag("TINY STEPS"))
+                                .themeFont(.microTag, in: theme)
+                                .foregroundStyle(theme.accentPrimary)
+
+                            ForEach(timerChecklistItems, id: \.self) { step in
+                                let isDone = checkedSteps.contains(step)
+                                Button {
+                                    HapticsEngine.shared.playMechanicalTap()
+                                    if isDone {
+                                        checkedSteps.remove(step)
+                                    } else {
+                                        checkedSteps.insert(step)
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(isDone ? theme.freshColor : theme.secondaryInk)
+                                        Text(step)
+                                            .themeFont(.body, in: theme)
+                                            .strikethrough(isDone, color: theme.secondaryInk)
+                                            .foregroundStyle(isDone ? theme.secondaryInk : theme.primaryInk)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .frame(minHeight: 36)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(14)
+                        .adhousedCard(compact: true)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
                 .padding(.bottom, 12)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 10) {
+                VStack(spacing: 9) {
                     Button {
-                        let elapsed: Int? = {
-                            guard let active = session.activeSprint, active.taskID == task.id else { return nil }
-                            return max(1, Int(Date().timeIntervalSince(active.startedAt)))
-                        }()
-                        session.triggerCompletionWithToast(task: task, sprintSeconds: elapsed, in: modelContext)
+                        session.triggerCompletionWithToast(
+                            task: task,
+                            sprintSeconds: elapsedSecondsIfActive,
+                            in: modelContext
+                        )
                         dismiss()
                     } label: {
                         HStack(spacing: 8) {
@@ -129,7 +266,7 @@ struct SprintTimerOverlayView: View {
                         }
                         .themeFont(.subheadlineStrong, in: theme)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 15)
+                        .padding(.vertical, 14)
                     }
                     .buttonStyle(
                         TactileActionButtonStyle(
@@ -138,13 +275,39 @@ struct SprintTimerOverlayView: View {
                         )
                     )
 
-                    Button("Stop Timer Without Completing") {
-                        session.cancelActiveSprint()
-                        dismiss()
+                    HStack(spacing: 10) {
+                        Button {
+                            session.triggerPartialCompletionWithToast(
+                                task: task,
+                                sprintSeconds: elapsedSecondsIfActive,
+                                in: modelContext
+                            )
+                            dismiss()
+                        } label: {
+                            Label("Did Some (Partial)", systemImage: "battery.50percent")
+                                .themeFont(.pillLabel, in: theme)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 40)
+                        }
+                        .buttonStyle(
+                            TactileActionButtonStyle(
+                                fill: theme.cardSurface,
+                                foreground: theme.primaryInk
+                            )
+                        )
+
+                        Button {
+                            session.cancelActiveSprint()
+                            dismiss()
+                        } label: {
+                            Text("Stop Timer")
+                                .themeFont(.pillLabel, in: theme)
+                                .foregroundStyle(theme.secondaryInk)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 40)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .themeFont(.captionStrong, in: theme)
-                    .foregroundStyle(theme.secondaryInk)
-                    .padding(.vertical, 4)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
@@ -152,7 +315,7 @@ struct SprintTimerOverlayView: View {
                 .background(theme.canvasBackground.opacity(0.95))
             }
         }
-        .presentationDetents([.fraction(0.84), .large])
+        .presentationDetents([.fraction(0.86), .large])
         .presentationDragIndicator(.visible)
     }
 }

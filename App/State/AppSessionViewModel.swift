@@ -6,12 +6,27 @@ import ADHOUSEDCore
 import WidgetKit
 #endif
 
+public enum UndoToastAction: Equatable {
+    case completeTask(taskID: UUID, taskTitle: String, completionID: UUID)
+    case partialCompleteTask(taskID: UUID, taskTitle: String, completionID: UUID)
+    case freshStart(TaskActionService.FreshStartResult)
+}
+
 public struct UndoToastBannerState: Equatable, Identifiable {
     public let id: UUID
-    public let taskID: UUID
-    public let taskTitle: String
-    public let completionID: UUID
+    public let action: UndoToastAction
     public let expiresAt: Date
+
+    public var headlineMarkdown: String {
+        switch action {
+        case .completeTask(_, let title, _):
+            return "Completed **\(title)**"
+        case .partialCompleteTask(_, let title, _):
+            return "Logged progress on **\(title)**"
+        case .freshStart(let result):
+            return "Reset **\(result.spreadTaskCount)** chores across the next few days"
+        }
+    }
 }
 
 public struct ActiveSprintSession: Equatable {
@@ -20,8 +35,8 @@ public struct ActiveSprintSession: Equatable {
     public let iconSymbol: String
     public let room: RoomCategory
     public let startedAt: Date
-    public let targetEndDate: Date
-    public let durationSeconds: Int
+    public var targetEndDate: Date
+    public var durationSeconds: Int
 }
 
 @MainActor
@@ -41,7 +56,7 @@ public final class AppSessionViewModel {
     public var activeSprint: ActiveSprintSession? = nil
     public var presentingSprintSheetForTask: ChoreTask? = nil
 
-    // Sheets
+    // Sheets & Executive-Function Focus Overlays
     public var presentingNewTaskSheet: Bool = false
     public var editingTask: ChoreTask? = nil
     public var deferringTask: ChoreTask? = nil
@@ -50,6 +65,12 @@ public final class AppSessionViewModel {
     public var presentingStarterCatalogSheet: Bool = false
     public var presentingPartnerSharingSheet: Bool = false
     public var customizingThemePreset: ThemePreset? = nil
+    public var presentingPickOneSheet: Bool = false
+    public var pickOneExcludedIDs: Set<UUID> = []
+    public var presentingTodayCheckInSheet: Bool = false
+    public var showingQuickAddBar: Bool = false
+    public var presentingWeeklyWinsSheet: Bool = false
+    public var celebratingTaskID: UUID? = nil
 
     // Undo Toast
     public var undoToast: UndoToastBannerState? = nil
@@ -72,6 +93,13 @@ public final class AppSessionViewModel {
             in: context
         ) else { return }
 
+        celebratingTaskID = task.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            if self.celebratingTaskID == task.id {
+                self.celebratingTaskID = nil
+            }
+        }
+
         if activeSprint?.taskID == task.id {
             activeSprint = nil
             Task {
@@ -79,12 +107,52 @@ public final class AppSessionViewModel {
             }
         }
 
+        presentUndoToast(
+            action: .completeTask(taskID: task.id, taskTitle: task.title, completionID: record.id)
+        )
+    }
+
+    public func triggerPartialCompletionWithToast(
+        task: ChoreTask,
+        sprintSeconds: Int? = nil,
+        in context: ModelContext
+    ) {
+        HapticsEngine.shared.playCompletionCelebration()
+        let actorID = ADHOUSEDPreferences.shared.activeMemberID
+        guard let record = try? TaskActionService.completeTaskPartially(
+            taskID: task.id,
+            byMemberID: actorID,
+            sprintSecondsElapsed: sprintSeconds,
+            in: context
+        ) else { return }
+
+        if activeSprint?.taskID == task.id {
+            activeSprint = nil
+            Task {
+                await ReminderCoordinator.shared.endAllSprintLiveActivities()
+            }
+        }
+
+        presentUndoToast(
+            action: .partialCompleteTask(taskID: task.id, taskTitle: task.title, completionID: record.id)
+        )
+    }
+
+    public func triggerFreshStartWithToast(in context: ModelContext) {
+        HapticsEngine.shared.playMechanicalTap()
+        guard let result = try? TaskActionService.performFreshStart(in: context),
+              result.spreadTaskCount > 0 else {
+            return
+        }
+        presentUndoToast(action: .freshStart(result))
+    }
+
+    private func presentUndoToast(action: UndoToastAction) {
+        let graceSeconds = TaskActionService.widgetUndoGraceSeconds
         let toast = UndoToastBannerState(
             id: UUID(),
-            taskID: task.id,
-            taskTitle: task.title,
-            completionID: record.id,
-            expiresAt: Date().addingTimeInterval(6.0)
+            action: action,
+            expiresAt: Date().addingTimeInterval(graceSeconds)
         )
         withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
             undoToast = toast
@@ -92,7 +160,7 @@ public final class AppSessionViewModel {
 
         undoDismissTask?.cancel()
         undoDismissTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(6))
+            try? await Task.sleep(for: .seconds(graceSeconds))
             if !Task.isCancelled, self.undoToast?.id == toast.id {
                 withAnimation(.easeInOut(duration: 0.22)) {
                     self.undoToast = nil
@@ -105,11 +173,17 @@ public final class AppSessionViewModel {
         guard let current = undoToast else { return }
         HapticsEngine.shared.playUndoRewind()
         undoDismissTask?.cancel()
-        _ = try? TaskActionService.undoLastCompletion(
-            taskID: current.taskID,
-            explicitCompletionID: current.completionID,
-            in: context
-        )
+        switch current.action {
+        case .completeTask(let taskID, _, let completionID),
+             .partialCompleteTask(let taskID, _, let completionID):
+            _ = try? TaskActionService.undoLastCompletion(
+                taskID: taskID,
+                explicitCompletionID: completionID,
+                in: context
+            )
+        case .freshStart(let result):
+            try? TaskActionService.revertFreshStart(result, in: context)
+        }
         withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
             undoToast = nil
         }
@@ -133,6 +207,33 @@ public final class AppSessionViewModel {
         }
         Task {
             await ReminderCoordinator.shared.startSprintLiveActivity(for: task, durationMinutes: minutes, now: now)
+        }
+    }
+
+    public func extendActiveSprint(additionalMinutes: Int = 2) {
+        guard var current = activeSprint else { return }
+        HapticsEngine.shared.playMechanicalTap()
+        let extraSecs = max(60, additionalMinutes * 60)
+        let baseDate = max(Date(), current.targetEndDate)
+        current.targetEndDate = baseDate.addingTimeInterval(Double(extraSecs))
+        current.durationSeconds += extraSecs
+        activeSprint = current
+
+        let totalMins = max(1, Int(ceil(current.targetEndDate.timeIntervalSince(current.startedAt) / 60.0)))
+        let newEnd = current.targetEndDate
+        Task {
+            await ReminderCoordinator.shared.updateSprintLiveActivity(targetEndDate: newEnd, durationMinutes: totalMins)
+        }
+    }
+
+    public func consumePendingSprintLaunchIfNeeded(in context: ModelContext) {
+        guard let targetID = ADHOUSEDPreferences.shared.pendingSprintLaunchTaskID else { return }
+        ADHOUSEDPreferences.shared.pendingSprintLaunchTaskID = nil
+        let tasks = (try? context.fetch(FetchDescriptor<ChoreTask>())) ?? []
+        guard let task = tasks.first(where: { $0.id == targetID && !$0.isArchived }) else { return }
+        startBeatTheClockSprint(for: task, minutes: 2)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            self.presentingSprintSheetForTask = task
         }
     }
 
@@ -268,6 +369,17 @@ public final class AppSessionViewModel {
             prefs.layoutMode = .freshnessBatteryStream
         } else if args.contains("--mode-spotlight") {
             prefs.layoutMode = .spotlightAndRooms
+        }
+
+        if args.contains("--demo-overdue") {
+            let tasks = (try? context.fetch(FetchDescriptor<ChoreTask>())) ?? []
+            for task in tasks.prefix(7) {
+                task.lastCompletedAt = Date().addingTimeInterval(-30 * 86_400)
+                task.freshnessAnchorDate = nil
+                task.deferredUntilDate = nil
+                task.pausedUntil = nil
+            }
+            try? context.save()
         }
 
         if args.contains("--open-settings") {

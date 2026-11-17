@@ -7,11 +7,14 @@ struct DeferTaskSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
+    @Query private var households: [Household]
+
     let task: ChoreTask
     let onStartTwoMinuteSprintInstead: () -> Void
     var onOpenVacationBreakMode: (() -> Void)? = nil
 
     @State private var selectedReason: String = "Low energy or busy today"
+    @State private var showReasonOptions: Bool = false
     @State private var useCustomPauseDate: Bool = false
     @State private var customPauseUntil: Date = Date.now.addingTimeInterval(2 * 86_400)
 
@@ -19,7 +22,7 @@ struct DeferTaskSheet: View {
         "Low energy or busy today",
         "Away from home tonight",
         "Missing supplies right now",
-        "Planning to do it tomorrow"
+        "Planning to do it later"
     ]
 
     var body: some View {
@@ -29,25 +32,21 @@ struct DeferTaskSheet: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Label(theme.hudTag("MOVE TO TOMORROW"), systemImage: "sunrise.fill")
+                        Label(theme.hudTag("NOT NOW · FLEXIBLE"), systemImage: "clock.arrow.circlepath")
                             .themeFont(.microTag, in: theme)
                             .foregroundStyle(theme.warmingColor)
                         Spacer()
                         Button("Cancel") { dismiss() }
                             .themeFont(.subheadlineStrong, in: theme)
                             .foregroundStyle(theme.secondaryInk)
+                            .frame(minHeight: 44)
                     }
 
                     SalientText(
-                        "Move \"\(task.title)\" to Tomorrow Morning?",
+                        "When should \"\(task.title)\" come back?",
                         style: .sectionTitle,
                         color: theme.primaryInk
                     )
-
-                    Text("Moving a chore to tomorrow pauses reminders for the rest of today and brings it back tomorrow morning.")
-                        .themeFont(.caption, in: theme)
-                        .foregroundStyle(theme.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
 
                     // Quick 2-Minute Focus Option
                     Button {
@@ -60,7 +59,7 @@ struct DeferTaskSheet: View {
                                 Text("Or try just 2 minutes right now?")
                                     .themeFont(.subheadlineStrong, in: theme)
                                     .fixedSize(horizontal: false, vertical: true)
-                                Text("Even a quick 2-minute tidy counts — tap to start a 2m timer.")
+                                Text("Even a tiny start counts — tap to start a 2m timer.")
                                     .themeFont(.caption, in: theme)
                                     .opacity(0.9)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -76,37 +75,124 @@ struct DeferTaskSheet: View {
                         )
                     )
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Why tomorrow works better:")
-                            .themeFont(.captionStrong, in: theme)
+                    // 1-Tap Snooze Presets Grid
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(theme.hudTag("SNOOZE UNTIL"))
+                            .themeFont(.microTag, in: theme)
                             .foregroundStyle(theme.secondaryInk)
 
-                        ForEach(reasons, id: \.self) { reason in
-                            let chosen = selectedReason == reason
-                            Button {
-                                HapticsEngine.shared.playMechanicalTap()
-                                selectedReason = reason
-                            } label: {
-                                HStack {
-                                    Text(reason)
-                                        .themeFont(.bodyStrong, in: theme)
-                                        .foregroundStyle(theme.primaryInk)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Spacer()
-                                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(chosen ? theme.warmingColor : theme.secondaryInk)
+                        LazyVGrid(
+                            columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                            spacing: 8
+                        ) {
+                            ForEach(TaskActionService.SnoozePreset.allCases) { preset in
+                                let target = TaskActionService.resolveSnoozeDate(preset, household: households.first)
+                                Button {
+                                    HapticsEngine.shared.playMechanicalTap()
+                                    try? TaskActionService.snoozeTask(
+                                        taskID: task.id,
+                                        preset: preset,
+                                        reasonTag: selectedReason,
+                                        byMemberID: ADHOUSEDPreferences.shared.activeMemberID,
+                                        in: modelContext
+                                    )
+                                    dismiss()
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: preset.iconSymbol)
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundStyle(theme.warmingColor)
+                                            Text(preset.title)
+                                                .themeFont(.subheadlineStrong, in: theme)
+                                                .foregroundStyle(theme.primaryInk)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 0)
+                                        }
+                                        Text(formattedPresetTime(target))
+                                            .themeFont(.caption, in: theme)
+                                            .foregroundStyle(theme.secondaryInk)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(11)
+                                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                                    .adhousedCard(compact: true)
                                 }
-                                .padding(11)
-                                .background(
-                                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 11, style: .continuous)
-                                        .fill(chosen ? theme.warmingColor.opacity(0.16) : theme.cardSurface)
-                                )
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 11, style: .continuous)
-                                        .strokeBorder(chosen ? theme.warmingColor.opacity(0.45) : theme.borderInk.opacity(0.65), lineWidth: 0.9)
-                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    // Skip Current Occurrence (Non-shame cycle reset without logging completion)
+                    Button {
+                        HapticsEngine.shared.playMechanicalTap()
+                        try? TaskActionService.skipCurrentOccurrence(taskID: task.id, in: modelContext)
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "forward.end.fill")
+                                .font(.headline)
+                                .foregroundStyle(theme.accentSecondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Skip This Time")
+                                    .themeFont(.subheadlineStrong, in: theme)
+                                    .foregroundStyle(theme.primaryInk)
+                                Text("Clears it until the next cycle without logging it as done.")
+                                    .themeFont(.caption, in: theme)
+                                    .foregroundStyle(theme.secondaryInk)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                        }
+                        .padding(12)
+                        .adhousedCard(highlightTint: theme.accentSecondary, compact: true)
+                    }
+                    .buttonStyle(.plain)
+
+                    // Optional Reason Picker (Collapsed by default to cut decision clutter)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showReasonOptions.toggle()
+                            }
+                        } label: {
+                            HStack {
+                                Text("Optional note: \(selectedReason)")
+                                    .themeFont(.captionStrong, in: theme)
+                                    .foregroundStyle(theme.secondaryInk)
+                                Spacer()
+                                Image(systemName: showReasonOptions ? "chevron.up" : "chevron.down")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(theme.secondaryInk)
+                            }
+                            .frame(minHeight: 36)
+                        }
+                        .buttonStyle(.plain)
+
+                        if showReasonOptions {
+                            ForEach(reasons, id: \.self) { reason in
+                                let chosen = selectedReason == reason
+                                Button {
+                                    HapticsEngine.shared.playMechanicalTap()
+                                    selectedReason = reason
+                                } label: {
+                                    HStack {
+                                        Text(reason)
+                                            .themeFont(.bodyStrong, in: theme)
+                                            .foregroundStyle(theme.primaryInk)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer()
+                                        Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(chosen ? theme.warmingColor : theme.secondaryInk)
+                                    }
+                                    .padding(10)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: theme.isTerminalHUD ? 7 : 11, style: .continuous)
+                                            .fill(chosen ? theme.warmingColor.opacity(0.16) : theme.cardSurface)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
 
@@ -120,11 +206,11 @@ struct DeferTaskSheet: View {
                                     .font(.headline)
                                     .foregroundStyle(theme.warmingColor)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Going out of town or on a weekend trip?")
+                                    Text("Going out of town or on a break?")
                                         .themeFont(.captionStrong, in: theme)
                                         .foregroundStyle(theme.primaryInk)
                                         .fixedSize(horizontal: false, vertical: true)
-                                    Text("Pause ALL chores & notifications from Date & Time → Date & Time")
+                                    Text("Pause ALL chores & notifications across a date range")
                                         .themeFont(.caption, in: theme)
                                         .foregroundStyle(theme.secondaryInk)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -142,7 +228,7 @@ struct DeferTaskSheet: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(isOn: $useCustomPauseDate) {
-                            Text("Pause this chore until a specific Date & Time")
+                            Text("Pause until a custom Date & Time")
                                 .themeFont(.captionStrong, in: theme)
                                 .foregroundStyle(theme.primaryInk)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -157,6 +243,22 @@ struct DeferTaskSheet: View {
                                 displayedComponents: [.date, .hourAndMinute]
                             )
                             .themeFont(.captionStrong, in: theme)
+
+                            Button {
+                                HapticsEngine.shared.playMechanicalTap()
+                                try? TaskActionService.pauseSingleTaskUntil(
+                                    taskID: task.id,
+                                    resumeDate: customPauseUntil,
+                                    in: modelContext
+                                )
+                                dismiss()
+                            } label: {
+                                Text("Pause Until \(customPauseUntil.formatted(date: .abbreviated, time: .shortened))")
+                                    .themeFont(.subheadlineStrong, in: theme)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                            }
+                            .buttonStyle(TactileActionButtonStyle(fill: theme.warmingColor, foreground: theme.onWarming))
                         }
                     }
                     .padding(12)
@@ -164,58 +266,15 @@ struct DeferTaskSheet: View {
                 }
                 .padding(20)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack {
-                    Button {
-                        HapticsEngine.shared.playMechanicalTap()
-                        if useCustomPauseDate {
-                            try? TaskActionService.pauseSingleTaskUntil(
-                                taskID: task.id,
-                                resumeDate: customPauseUntil,
-                                in: modelContext
-                            )
-                        } else {
-                            try? TaskActionService.deferTaskToTomorrow(
-                                taskID: task.id,
-                                reasonTag: selectedReason,
-                                byMemberID: ADHOUSEDPreferences.shared.activeMemberID,
-                                in: modelContext
-                            )
-                        }
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: "sunrise.fill")
-                            Text(
-                                useCustomPauseDate
-                                    ? "Pause Until \(customPauseUntil.formatted(date: .abbreviated, time: .shortened))"
-                                    : "Move to Tomorrow Morning"
-                            )
-                        }
-                        .themeFont(.subheadlineStrong, in: theme)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 10)
-                    }
-                    .buttonStyle(TactileActionButtonStyle(fill: theme.warmingColor, foreground: theme.onWarming))
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 9)
-                .padding(.bottom, 10)
-                .background {
-                    ZStack(alignment: .top) {
-                        theme.canvasBackground.opacity(0.95)
-                        Rectangle()
-                            .fill(theme.borderInk.opacity(0.65))
-                            .frame(height: 0.8)
-                    }
-                    .ignoresSafeArea(edges: .bottom)
-                }
-            }
         }
         .presentationDetents([.fraction(0.86), .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func formattedPresetTime(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) {
+            return date.formatted(date: .omitted, time: .shortened)
+        }
+        return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 }
