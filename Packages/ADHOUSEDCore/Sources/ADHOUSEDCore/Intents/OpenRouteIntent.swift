@@ -1,11 +1,13 @@
 import AppIntents
 import Foundation
 
-/// Opens the app at one of its `adhoused://` links. Used by controls, which can't carry a URL themselves.
+/// Opens the app at one of its `adhoused://` links, for buttons outside the app that can only run an intent.
 public struct OpenRouteIntent: AppIntent {
     public static let title: LocalizedStringResource = "Open ADHOUSED"
     public static let isDiscoverable = false
-    public static let openAppWhenRun = true
+    #if os(iOS)
+    public static let supportedModes: IntentModes = .foreground
+    #endif
 
     @Parameter(title: "Link")
     public var link: String

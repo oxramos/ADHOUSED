@@ -1,18 +1,18 @@
 import AppIntents
 import Foundation
 
-// Buttons in widgets, Live Activities and alarms. They take plain identifiers and stay out of the Shortcuts app;
-// the intents people see there are in ShortcutIntents.swift.
+// Buttons in widgets, Live Activities, alarms and snippets. They take plain identifiers and stay out of the Shortcuts
+// app, which has intents of its own that talk to people.
 
 public struct CompleteTaskIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Mark Chore Done"
+    public static let title: LocalizedStringResource = "Mark chore done"
     public static let isDiscoverable = false
 
     @Parameter(title: "Chore")
     public var taskIDString: String
 
     /// Leaves the chore in place with an Undo button for a few seconds.
-    @Parameter(title: "Offer Undo", default: true)
+    @Parameter(title: "Offer undo", default: true)
     public var fromWidgetUndoable: Bool
 
     public init() {}
@@ -40,7 +40,7 @@ public struct CompleteTaskIntent: ChoreActionIntentProtocol {
 }
 
 public struct UndoCompleteTaskIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Undo Done"
+    public static let title: LocalizedStringResource = "Undo done"
     public static let isDiscoverable = false
 
     @Parameter(title: "Chore")
@@ -62,9 +62,33 @@ public struct UndoCompleteTaskIntent: ChoreActionIntentProtocol {
     }
 }
 
+/// Takes back adding a chore, for as long as Siri shows it.
+public struct UndoAddChoreIntent: ChoreActionIntentProtocol {
+    public static let title: LocalizedStringResource = "Undo adding a chore"
+    public static let isDiscoverable = false
+
+    @Parameter(title: "Chore")
+    public var taskIDString: String
+
+    public init() {}
+
+    public init(taskIDString: String) {
+        self.taskIDString = taskIDString
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult {
+        let context = try IntentHome.open()
+        let chore = try IntentHome.chore(taskIDString, in: context)
+        try TaskActionService.deleteChore(taskID: chore.id, in: context)
+        await IntentHome.finishFollowUp()
+        return .result()
+    }
+}
+
 /// "Later": the chore steps aside for two hours and then comes back.
 public struct SnoozeChoreIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Do Chore Later"
+    public static let title: LocalizedStringResource = "Do chore later"
     public static let isDiscoverable = false
 
     @Parameter(title: "Chore")
@@ -88,7 +112,7 @@ public struct SnoozeChoreIntent: ChoreActionIntentProtocol {
 
 /// Pauses reminders for one chore, or for the whole home when no chore is given.
 public struct PauseTaskRemindersIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Pause Chore Reminders"
+    public static let title: LocalizedStringResource = "Pause chore reminders"
     public static let isDiscoverable = false
 
     @Parameter(title: "Chore")
@@ -116,7 +140,7 @@ public struct PauseTaskRemindersIntent: ChoreActionIntentProtocol {
 
 /// Ends a pause or break early.
 public struct ResumeRemindersIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Resume Reminders"
+    public static let title: LocalizedStringResource = "Resume reminders"
     public static let isDiscoverable = false
 
     public init() {}
@@ -132,7 +156,7 @@ public struct ResumeRemindersIntent: ChoreActionIntentProtocol {
 
 /// Takes a "whenever I can" chore, or gives it back.
 public struct ClaimTaskIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Take Chore"
+    public static let title: LocalizedStringResource = "Take chore"
     public static let isDiscoverable = false
 
     @Parameter(title: "Chore")

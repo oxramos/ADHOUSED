@@ -1,11 +1,11 @@
 import AppIntents
 import Foundation
 
-// Timer buttons for widgets, Live Activities and notifications. They work without opening the app.
+// Timer buttons for widgets, Live Activities, notifications and snippets. They work without opening the app.
 
 /// Starts a timer for a chore and puts it on the Lock Screen and in the Dynamic Island.
 public struct StartTimerIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Start Chore Timer"
+    public static let title: LocalizedStringResource = "Start chore timer"
     public static let isDiscoverable = false
 
     @Parameter(title: "Chore")
@@ -27,13 +27,14 @@ public struct StartTimerIntent: ChoreActionIntentProtocol {
         let context = try IntentHome.open()
         let chore = try IntentHome.chore(taskIDString, in: context)
         await FocusTimerController.shared.start(chore, minutes: minutes > 0 ? minutes : nil).value
+        IntentHome.reloadControls()
         return .result()
     }
 }
 
 /// Pauses the running timer, or resumes a paused one.
 public struct ToggleTimerIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Pause or Resume Timer"
+    public static let title: LocalizedStringResource = "Pause or resume timer"
     public static let isDiscoverable = false
 
     public init() {}
@@ -47,7 +48,7 @@ public struct ToggleTimerIntent: ChoreActionIntentProtocol {
 }
 
 public struct ExtendTimerIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Add Time to Timer"
+    public static let title: LocalizedStringResource = "Add time to timer"
     public static let isDiscoverable = false
 
     @Parameter(title: "Minutes", default: 5)
@@ -68,7 +69,7 @@ public struct ExtendTimerIntent: ChoreActionIntentProtocol {
 }
 
 public struct StopTimerIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Stop Timer"
+    public static let title: LocalizedStringResource = "Stop timer"
     public static let isDiscoverable = false
 
     public init() {}
@@ -77,6 +78,7 @@ public struct StopTimerIntent: ChoreActionIntentProtocol {
     public func perform() async throws -> some IntentResult {
         FocusTimerController.shared.reload()
         await FocusTimerController.shared.cancel().value
+        IntentHome.reloadControls()
         return .result()
     }
 }
