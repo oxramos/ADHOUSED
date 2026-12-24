@@ -53,7 +53,7 @@ Reminders keep to your daytime hours, make way for a Focus, and stop during a br
 
 **Looks.** 21 themes from quiet linen to a terminal, each in light and dark, with your own colors, icon styles, app icons and larger type if you like.
 
-**Accessibility.** VoiceOver, Voice Control, Switch Control, the largest text sizes, Reduce Motion, Increase Contrast and bold text are part of every screen. Each one goes through Apple's accessibility audit with every push.
+**Accessibility.** VoiceOver, Voice Control, Switch Control, the largest text sizes, Reduce Motion, Increase Contrast and bold text are part of every screen. With every push, Apple's accessibility audit checks names and tap targets on 15 screens.
 
 ## How it's built
 
