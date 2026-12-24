@@ -59,6 +59,9 @@ private struct NewsSection: View {
                     "platter.2.filled.iphone"
                 )
                 news("Timers you can see", "The time left is a shape that shrinks, with your steps below it.", "timer")
+                if StepWriter.isAvailable {
+                    news("Small steps", "Apple Intelligence can break a chore down when it's hard to start.", "sparkles")
+                }
                 news(
                     "Siri, widgets and Control Center",
                     "Add a chore, start a timer or see what's next from anywhere.",

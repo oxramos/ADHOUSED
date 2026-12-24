@@ -21,6 +21,8 @@ enum DemoLaunch {
             DemoHousehold.erase(in: context)
             FocusTimerController.shared.cancel()
             OnboardingDraft.forget()
+            // Those of the launch before are gone, but nobody swiped them away.
+            StartedActivities.forgetAll()
             preferences.hasCompletedOnboarding = false
             preferences.quietModeEnabled = false
             preferences.dailyCapacity = nil

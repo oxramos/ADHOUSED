@@ -2,7 +2,7 @@ import Foundation
 
 /// Remembers which Live Activities the app started for a day. One that is gone although the app didn't end it was
 /// swiped away, and shouldn't come back uninvited the same day.
-enum StartedActivities {
+public enum StartedActivities {
     private struct Entry: Codable {
         let id: String
         let start: Date
@@ -24,7 +24,8 @@ enum StartedActivities {
         entries.removeAll { $0.id == id }
     }
 
-    static func forgetAll() {
+    /// The next activity may start again, whatever happened to the ones before it.
+    public static func forgetAll() {
         if !entries.isEmpty { entries = [] }
     }
 

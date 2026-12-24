@@ -76,6 +76,8 @@ public struct ActionButtonStyle: ButtonStyle {
                 ZStack {
                     if depth > 0 {
                         shape.fill(theme.borderInk).offset(x: depth, y: depth)
+                        // The shadow is solid, and would show through a light tint.
+                        shape.fill(theme.cardSurface)
                     }
                     shape.fill(background)
                     if theme.usesHardOffsetShadow && kind != .quiet {

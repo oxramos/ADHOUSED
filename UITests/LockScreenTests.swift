@@ -49,7 +49,8 @@ final class LockScreenTests: AppTestCase {
         XCUIDevice.shared.perform(button)
         pause()
         XCUIDevice.shared.perform(button)
-        pause()
+        // The screen lights up slowly.
+        for _ in 1...3 { pause() }
         // iOS asks this once for each app.
         let allow = system.buttons["Allow"].firstMatch
         if allow.exists { allow.tap() }

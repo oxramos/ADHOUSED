@@ -40,7 +40,7 @@ while IFS='|' read -r raw_name raw_args raw_size; do
   xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" ${args[@]+"${args[@]}"} </dev/null
   picture="$OUTPUT_DIR/$name.png"
   for _ in 1 2 3 4 5; do
-    sleep "${SCREENSHOT_SETTLE_SECONDS:-5}"
+    sleep "${SCREENSHOT_SETTLE_SECONDS:-7}"
     xcrun simctl io "$UDID" screenshot "$picture" </dev/null 2>/dev/null
     bytes="$(stat -f %z "$picture")"
     echo "$(date +%T) $name $bytes bytes"

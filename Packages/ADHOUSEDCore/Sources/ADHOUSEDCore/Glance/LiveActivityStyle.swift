@@ -25,13 +25,17 @@ private struct LiveActivityCardStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         let theme = theme
+        let tint = backgroundTint(in: theme)
         content
             .environment(\.adhousedTheme, theme)
             .transformEnvironment(\.liveActivitySetting) { setting in
                 setting.isDimmed = isLuminanceReduced
                 setting.hasColor = hasColor
             }
-            .activityBackgroundTint(backgroundTint(in: theme))
+            // The system changes its background at another moment than the content when the screen lights up or dims.
+            // The content brings the same one, so its text is always on the color it was made for.
+            .background { if drawsBackground { tint } }
+            .activityBackgroundTint(tint)
             .activitySystemActionForegroundColor(theme.primaryInk)
     }
 
@@ -48,6 +52,9 @@ private struct LiveActivityCardStyle: ViewModifier {
 
     /// Not on tinted and clear Lock Screens.
     private var hasColor: Bool { widgetRenderingMode == .fullColor }
+
+    /// Only on the Lock Screen, where the content reaches the edges of the card.
+    private var drawsBackground: Bool { activityFamily == .medium && !isActivityFullscreen }
 
     /// `nil` leaves the background to the system.
     private func backgroundTint(in theme: ADHOUSEDThemeTokens) -> Color? {

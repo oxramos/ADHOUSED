@@ -11,7 +11,7 @@ class AppTestCase: XCTestCase {
 
     /// Leaves a picture of what was on the screen when something went wrong, and a list of what could be found there.
     override func tearDown() async throws {
-        guard let testRun, !testRun.hasSucceeded else { return }
+        guard let testRun, testRun.totalFailureCount > 0 else { return }
         let test = name.filter { $0.isLetter || $0.isNumber || $0 == " " }.components(separatedBy: " ").last ?? name
         try takePicture(named: "ui-failed-\(test)")
         if let folder = Self.picturesFolder {

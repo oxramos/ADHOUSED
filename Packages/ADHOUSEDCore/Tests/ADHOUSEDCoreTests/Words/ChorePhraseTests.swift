@@ -62,6 +62,8 @@ struct ChorePhraseTests {
         #expect(ChorePhrase.weekdays([0, 2, 6, 9], calendar: calendar) == ChorePhrase.weekdays([2, 6], calendar: calendar))
         #expect(ChorePhrase.weekdays(Array(1...7), calendar: calendar) == "Every day")
         #expect(ChorePhrase.weekdays([], calendar: calendar) == "No days chosen")
+        #expect(ChorePhrase.weekdays([6, 2, 3, 4, 5], calendar: calendar) == "Every weekday")
+        #expect(ChorePhrase.weekdays([7, 1], calendar: calendar) == "Every weekend")
     }
 
     // MARK: When

@@ -27,11 +27,16 @@ public enum ChorePhrase {
         return count <= 1 ? "Every \(unit.singularLabel)" : "Every \(count) \(unit.pluralLabel)"
     }
 
-    /// "Every Mon, Wed and Fri", or "Every day" when all seven are chosen.
+    /// "Every Mon, Wed and Fri", or "Every day", "Every weekday" and "Every weekend".
     public static func weekdays(_ days: [Int], calendar: Calendar = .current) -> String {
-        let names = days.filter { (1...7).contains($0) }.map { calendar.shortWeekdaySymbols[$0 - 1] }
-        if names.count == 7 { return "Every day" }
-        return names.isEmpty ? "No days chosen" : "Every " + names.formatted(.list(type: .and))
+        let days = days.filter { (1...7).contains($0) }
+        return switch Set(days) {
+        case []: "No days chosen"
+        case [1, 2, 3, 4, 5, 6, 7]: "Every day"
+        case [2, 3, 4, 5, 6]: "Every weekday"
+        case [1, 7]: "Every weekend"
+        default: "Every " + days.map { calendar.shortWeekdaySymbols[$0 - 1] }.formatted(.list(type: .and))
+        }
     }
 
     /// "Done today", "Done yesterday", "Done 6 days ago" or "Not done yet".
