@@ -13,7 +13,7 @@ struct AppRoot: View {
     @Environment(SharedStore.self) private var store
 
     @State private var inbox = RouteInbox.shared
-    @State private var incomingBackup: IncomingBackup?
+    @State private var incomingCopy: IncomingHomeCopy?
 
     var body: some View {
         content
@@ -30,7 +30,7 @@ struct AppRoot: View {
                 default: break
                 }
             }
-            .modifier(BackupImportPrompt(backup: $incomingBackup))
+            .modifier(HomeCopyPrompt(copy: $incomingCopy))
     }
 
     @ViewBuilder
@@ -84,7 +84,7 @@ struct AppRoot: View {
         if let route = AppRoute(url: url) {
             inbox.open(route)
         } else if ["adhoused", "json"].contains(url.pathExtension.lowercased()) {
-            incomingBackup = IncomingBackup(url: url)
+            incomingCopy = IncomingHomeCopy(url: url)
         }
     }
 }

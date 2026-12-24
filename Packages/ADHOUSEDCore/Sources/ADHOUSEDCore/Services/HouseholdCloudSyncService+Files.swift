@@ -33,9 +33,16 @@ extension HouseholdCloudSyncService {
     }
 
     /// Adds what's in a file to the home on this iPhone. When something doesn't work, nothing changes.
-    public func importHouseholdJSON(_ data: Data, in context: ModelContext) throws {
+    public func importHome(from url: URL, in context: ModelContext) throws {
+        try add(HomeFile(contentsOf: url), in: context)
+    }
+
+    func importHouseholdJSON(_ data: Data, in context: ModelContext) throws {
+        try add(HomeFile(data), in: context)
+    }
+
+    private func add(_ file: HomeFile, in context: ModelContext) throws {
         try SharedStore.shared.refuseStandIn(context)
-        let file = try HomeFile(data)
         let homeID = try TaskActionService.home(in: context)?.id
         // The others may have deleted chores that this iPhone only knows about from iCloud.
         let sharedRemovals = preferences.homeLink.flatMap { ledgerFile.load(zoneID: $0.zoneID, homeID: homeID) }?.removals

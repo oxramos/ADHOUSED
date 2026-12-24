@@ -22,10 +22,22 @@ struct HomeFile: Codable {
 
 extension HomeFile {
     /// Reads all of it or throws, so a damaged file never gets halfway into someone's home.
-    init(_ data: Data) throws {
+    init(_ data: Data) throws(HomeFileError) {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        self = try decoder.decode(HomeFile.self, from: data)
+        do {
+            self = try decoder.decode(HomeFile.self, from: data)
+        } catch {
+            throw .unreadable
+        }
+    }
+
+    /// Reads a file that iOS gave the app access to, for example from Files or a message.
+    init(contentsOf url: URL) throws(HomeFileError) {
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { throw .unreadable }
+        try self.init(data)
     }
 
     func data() throws -> Data {
@@ -33,5 +45,13 @@ extension HomeFile {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(self)
+    }
+}
+
+enum HomeFileError: LocalizedError {
+    case unreadable
+
+    var errorDescription: String? {
+        "The file is damaged, or it isn't a copy of an ADHOUSED home. Your chores are unchanged."
     }
 }

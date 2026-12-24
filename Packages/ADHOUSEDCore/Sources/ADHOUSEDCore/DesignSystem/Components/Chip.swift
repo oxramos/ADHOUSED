@@ -4,6 +4,7 @@ import SwiftUI
 /// it already reserves a 44 point tall target.
 public struct Chip: View {
     @Environment(\.adhousedTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let title: String
     private let systemImage: String?
     private let isSelected: Bool
@@ -31,10 +32,10 @@ public struct Chip: View {
             if let systemImage {
                 Image(systemName: systemImage)
                     .imageScale(.small)
-                    .foregroundStyle(isSelected ? Color.idealForeground(on: fill) : (tint.map { $0 } ?? theme.accentInk))
+                    .foregroundStyle(isSelected ? Color.idealForeground(on: fill) : tint ?? theme.accentInk)
             }
             Text(title)
-                .lineLimit(1)
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             if showsMenuIndicator {
                 Image(systemName: "chevron.up.chevron.down")
                     .imageScale(.small)
@@ -44,6 +45,7 @@ public struct Chip: View {
         .themeFont(.pillLabel, in: theme)
         .foregroundStyle(isSelected ? Color.idealForeground(on: fill) : theme.primaryInk)
         .padding(.horizontal, 13)
+        .padding(.vertical, 6)
         .frame(minHeight: 36)
         .background {
             shape.fill(isSelected ? fill : theme.cardSurface)

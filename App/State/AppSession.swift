@@ -49,18 +49,19 @@ enum AppSheet: Identifiable {
 
 /// Something that didn't work, and what to do about it.
 struct Failure {
-    var title = "That wasn't saved"
+    let title: String
     let message: String
-
-    /// For a change to the home that was taken back because it couldn't be saved.
-    init(saving error: any Error) {
-        message = (error as? any LocalizedError)?.errorDescription
-            ?? "Your chores are unchanged. If this keeps happening, make some room on this iPhone and try again."
-    }
 
     init(title: String, message: String) {
         self.title = title
         self.message = message
+    }
+
+    /// For a change to the home that was taken back because it couldn't be saved.
+    init(title: String = "That wasn't saved", saving error: any Error) {
+        self.title = title
+        message = (error as? any LocalizedError)?.errorDescription
+            ?? "Your chores are unchanged. If this keeps happening, make some room on this iPhone and try again."
     }
 }
 
