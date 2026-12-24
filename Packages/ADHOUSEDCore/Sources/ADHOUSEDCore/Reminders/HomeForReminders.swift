@@ -27,19 +27,20 @@ struct HomeForReminders {
             now: now,
             calendar: calendar
         )
-        capacity = preferences.activeDailyCapacity(at: now, calendar: calendar)
         onTimer = FocusTimerController.shared.session?.work(at: now)
-        today = TodaysChores(chores, memberID: memberID, capacity: capacity, now: now, calendar: calendar)
 
         let startOfDay = calendar.startOfDay(for: now)
-        let records = try context.fetch(
+        let history = try context.fetch(
             FetchDescriptor<CompletionRecord>(predicate: #Predicate { $0.completedAt >= startOfDay })
         )
         doneToday = Set(
-            records
+            history
                 .filter { !$0.isPartial && (memberID == nil || $0.completedByMemberID == memberID) }
                 .map(\.taskID)
         )
+        capacity = preferences.activeDailyCapacity(at: now, calendar: calendar)?
+            .counting(history, by: memberID, of: chores)
+        today = TodaysChores(chores, memberID: memberID, capacity: capacity, now: now, calendar: calendar)
     }
 
     var isResting: Bool { due.pauseEnd(at: due.now) != nil }
@@ -59,6 +60,12 @@ struct HomeForReminders {
         let open = chores.filter { due.isOpenWheneverYouCan($0, at: due.now) }
         return Set((today.left.map(\.task) + open).filter(\.remindersEnabled).map(\.id))
             .subtracting([onTimer?.choreID].compactMap { $0 })
+    }
+
+    /// A new day begins, a pause ends or a chore that was put off comes back, whichever is first.
+    var nextChange: Date {
+        let returns = chores.flatMap { [$0.pausedUntil, $0.deferredUntilDate] } + [due.pauseEnd(at: due.now)]
+        return returns.compactMap { $0 }.filter { $0 > due.now }.reduce(due.day(1), min)
     }
 
     var alarms: [PlannedChoreAlarm] { ChoreAlarmPlanner.alarms(for: chores, due: due) }

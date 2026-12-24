@@ -110,34 +110,6 @@ public struct SnoozeChoreIntent: ChoreActionIntentProtocol {
     }
 }
 
-/// Pauses reminders for one chore, or for the whole home when no chore is given.
-public struct PauseTaskRemindersIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Pause chore reminders"
-    public static let isDiscoverable = false
-
-    @Parameter(title: "Chore")
-    public var taskIDString: String
-
-    @Parameter(title: "Minutes", default: 60)
-    public var pauseMinutes: Int
-
-    public init() {}
-
-    public init(taskIDString: String, pauseMinutes: Int = 60) {
-        self.taskIDString = taskIDString
-        self.pauseMinutes = pauseMinutes
-    }
-
-    @MainActor
-    public func perform() async throws -> some IntentResult {
-        let context = try IntentHome.open()
-        let scope: PauseScope = UUID(uuidString: taskIDString).map(PauseScope.singleTask) ?? .entireHousehold
-        try TaskActionService.pauseReminders(scope: scope, durationMinutes: pauseMinutes, in: context)
-        await IntentHome.finishFollowUp()
-        return .result()
-    }
-}
-
 /// Ends a pause or break early.
 public struct ResumeRemindersIntent: ChoreActionIntentProtocol {
     public static let title: LocalizedStringResource = "Resume reminders"
@@ -149,34 +121,6 @@ public struct ResumeRemindersIntent: ChoreActionIntentProtocol {
     public func perform() async throws -> some IntentResult {
         let context = try IntentHome.open()
         try TaskActionService.clearAwayPause(in: context)
-        await IntentHome.finishFollowUp()
-        return .result()
-    }
-}
-
-/// Takes a "whenever I can" chore, or gives it back.
-public struct ClaimTaskIntent: ChoreActionIntentProtocol {
-    public static let title: LocalizedStringResource = "Take chore"
-    public static let isDiscoverable = false
-
-    @Parameter(title: "Chore")
-    public var taskIDString: String
-
-    public init() {}
-
-    public init(taskIDString: String) {
-        self.taskIDString = taskIDString
-    }
-
-    @MainActor
-    public func perform() async throws -> some IntentResult {
-        let context = try IntentHome.open()
-        let chore = try IntentHome.chore(taskIDString, in: context)
-        _ = try TaskActionService.toggleTaskClaim(
-            taskID: chore.id,
-            byMemberID: ADHOUSEDPreferences.shared.activeMemberID,
-            in: context
-        )
         await IntentHome.finishFollowUp()
         return .result()
     }

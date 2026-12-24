@@ -77,7 +77,7 @@ struct JoiningHome: View {
             do {
                 try await service.leaveSharedHome(in: modelContext)
             } catch {
-                session.saveFailure = error.localizedDescription
+                session.failure = Failure(title: "You're still in the shared home", message: error.localizedDescription)
             }
             isLeaving = false
         }

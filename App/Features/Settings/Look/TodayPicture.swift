@@ -54,13 +54,7 @@ private struct TodaySample: View {
                     .foregroundStyle(theme.secondaryInk)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            ProgressRing(fraction: 0.4, lineWidth: 6)
-                .frame(width: 58, height: 58)
-                .overlay {
-                    Text("2")
-                        .themeFont(.sectionTitle, in: theme)
-                        .foregroundStyle(theme.primaryInk)
-                }
+            DayRing(progress: 0.4, done: 2)
         }
     }
 

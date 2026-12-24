@@ -38,6 +38,12 @@ public final class ReminderCoordinator {
         await passes.run((context, now))
     }
 
+    /// When the Lock Screen or the reminders are out of date again without anyone touching the app. `nil` when the home
+    /// can't be read.
+    public func nextChange(in context: ModelContext, now: Date = .now) -> Date? {
+        try? HomeForReminders(in: context, now: now, calendar: .current).nextChange
+    }
+
     private func catchUp(in context: ModelContext, now: Date) async {
         do {
             // Breaks that are over and promises that have expired decide what is due, so they come first.

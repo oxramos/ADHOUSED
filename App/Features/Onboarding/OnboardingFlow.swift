@@ -25,7 +25,7 @@ struct OnboardingFlow: View {
             if failedInvitation != nil { open(.invited) }
         }
         .onDisappear(perform: welcomeNewcomer)
-        .saveFailureAlert()
+        .failureAlert()
     }
 
     /// One they joined, or the one they share from another iPhone, which the app finds by itself.

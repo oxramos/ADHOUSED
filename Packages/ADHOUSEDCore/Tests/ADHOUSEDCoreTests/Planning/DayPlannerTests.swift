@@ -6,6 +6,7 @@ import Testing
 @MainActor
 struct DayPlannerTests {
     private let now = TestTime.noon
+    private let checkIn = TestTime.date("2026-12-24 09:00")
 
     /// A weekly chore that has been waiting for this many days.
     private func chore(
@@ -33,9 +34,11 @@ struct DayPlannerTests {
         _ chores: [ChoreTask],
         energy: DailyCapacity.Energy,
         minutes: Int?,
+        done: [CompletionRecord] = [],
         for person: UUID? = nil
     ) -> (today: [String], setAside: [String]) {
-        let capacity = DailyCapacity(energy: energy, minutesAvailable: minutes, dayStart: now)
+        let capacity = DailyCapacity(energy: energy, minutesAvailable: minutes, checkedInAt: checkIn)
+            .counting(done, by: person, of: chores)
         let result = DayPlanner.buildTodayPlan(from: pairs(chores), capacity: capacity, memberID: person, now: now)
         func titles(_ ids: [UUID]) -> [String] {
             ids.compactMap { id in chores.first { $0.id == id }?.title }
@@ -90,6 +93,56 @@ struct DayPlannerTests {
         #expect(plan([], energy: .low, minutes: 5).today.isEmpty)
     }
 
+    // MARK: What's done already
+
+    private func done(minutes: Int, at time: String = "10:00", by person: UUID? = nil) -> CompletionRecord {
+        CompletionRecord(
+            taskID: UUID(),
+            householdID: UUID(),
+            completedAt: TestTime.date("2026-12-24 \(time)"),
+            completedByMemberID: person,
+            sprintSecondsElapsed: minutes * 60
+        )
+    }
+
+    @Test("What's done since the check-in is taken off the time, so the list gets shorter")
+    func timeRunsOut() {
+        let chores = [chore("Dust", minutes: 5), chore("Mop", minutes: 10), chore("Vacuum", minutes: 15)]
+        #expect(plan(chores, energy: .high, minutes: 30).today == ["Dust", "Mop", "Vacuum"])
+        #expect(plan(chores, energy: .high, minutes: 30, done: [done(minutes: 12)]).today == ["Dust", "Mop"])
+        #expect(plan(chores, energy: .high, minutes: 30, done: [done(minutes: 27)]).today.isEmpty)
+        #expect(plan(chores, energy: .high, minutes: 30, done: [done(minutes: 45)]).setAside == ["Dust", "Mop", "Vacuum"])
+    }
+
+    @Test("What was done before the check-in, or by someone else, doesn't count")
+    func otherTime() {
+        let (me, sam) = (UUID(), UUID())
+        let chores = [chore("Mop", minutes: 10)]
+        let others = [done(minutes: 60, at: "08:30", by: me), done(minutes: 60, by: sam)]
+        #expect(plan(chores, energy: .high, minutes: 15, done: others, for: me).today == ["Mop"])
+        #expect(plan(chores, energy: .high, minutes: 15, done: others + [done(minutes: 60, by: me)], for: me).today.isEmpty)
+    }
+
+    @Test("With little energy, nothing heavier comes up once the easy ones are done")
+    func onlyEasyOnes() {
+        let big = [chore("Scrub the shower", .deepClean, minutes: 25)]
+        #expect(plan(big, energy: .low, minutes: nil).today == ["Scrub the shower"])
+        #expect(plan(big, energy: .low, minutes: nil, done: [done(minutes: 3)]).today.isEmpty)
+    }
+
+    @Test("A win without a timer counts with what the chore usually takes")
+    func withoutTimer() {
+        let mop = chore("Mop", minutes: 20)
+        let win = CompletionRecord(taskID: mop.id, householdID: UUID(), completedAt: now)
+        let gone = CompletionRecord(taskID: UUID(), householdID: UUID(), completedAt: now)
+        let capacity = DailyCapacity(energy: .high, minutesAvailable: 30, checkedInAt: checkIn)
+        #expect(capacity.minutesLeft == 30)
+        #expect(capacity.counting([win], by: nil, of: [mop]).minutesLeft == 10)
+        #expect(capacity.counting([win, gone], by: nil, of: [mop]).minutesLeft == 5)
+        #expect(capacity.counting([win, win], by: nil, of: [mop]).minutesLeft == 0)
+        #expect(DailyCapacity(energy: .low, minutesAvailable: nil).counting([win], by: nil, of: [mop]).minutesLeft == nil)
+    }
+
     @Test("Chores that aren't due, are archived or were just finished stay out")
     func onlyWhatWaits() {
         let fresh = chore("Water the plants", minutes: 3, waiting: -5)
@@ -118,7 +171,7 @@ struct DayPlannerTests {
     @Test("The same chores give the same plan, whatever order they come in")
     func sameEveryTime() {
         let chores = ["Dust", "Mop", "Sweep", "Vacuum", "Dust"].map { chore($0, minutes: 10) }
-        let capacity = DailyCapacity(energy: .medium, minutesAvailable: 30, dayStart: now)
+        let capacity = DailyCapacity(energy: .medium, minutesAvailable: 30, checkedInAt: now)
         let plan = DayPlanner.buildTodayPlan(from: pairs(chores), capacity: capacity, memberID: nil, now: now)
         for shift in chores.indices {
             let turned = Array(chores[shift...] + chores[..<shift])

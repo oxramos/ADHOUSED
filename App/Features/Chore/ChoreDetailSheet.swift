@@ -44,7 +44,7 @@ struct ChoreDetailSheet: View {
                 .presentationBackground(theme.canvasBackground)
                 .presentationDragIndicator(.visible)
                 .tint(theme.accentPrimary)
-                .saveFailureAlert()
+                .failureAlert()
         }
         .onChange(of: item == nil, initial: true) { _, isGone in
             if isGone { dismiss() }

@@ -17,24 +17,31 @@ public extension TaskActionService {
     }
 
     /// Keeps the most pressing chores for today and gives every other due one a day of its own, a few per day.
-    /// Chores with an alarm stay today when `keepAlarmTierToday` is true, because those can't wait.
+    /// Chores with an alarm stay today when `keepAlarmTierToday` is true, because those can't wait. What someone else
+    /// has to do isn't touched.
     @discardableResult
     static func performFreshStart(
         maxPerDay: Int = 2,
         keepAlarmTierToday: Bool = true,
         in context: ModelContext,
+        preferences: ADHOUSEDPreferences = .shared,
         now: Date = .now,
         calendar: Calendar = .current
     ) throws -> FreshStartResult {
         let perDay = max(1, maxPerDay)
         let dayStart = try home(in: context)?.awakeStartMinutes ?? Household.usualDayStart
+        let people = try people(in: context).map(\.id)
+        let memberID = people.first { $0 == preferences.activeMemberID } ?? people.first
         let due = FreshnessCalculator.sortedByUrgency(
             tasks: try context.fetch(FetchDescriptor<ChoreTask>()),
-            forMemberID: ADHOUSEDPreferences.shared.activeMemberID,
+            forMemberID: memberID,
             now: now,
             calendar: calendar
         )
-        .filter { $0.snapshot.isActionableToday && !$0.task.hasActiveUndoGraceWindow(at: now) }
+        .filter { chore, snapshot in
+            snapshot.isActionableToday && !chore.hasActiveUndoGraceWindow(at: now)
+                && (people.count < 2 || chore.isActionable(forMemberID: memberID, at: now))
+        }
         .map(\.task)
 
         var keptToday = 0

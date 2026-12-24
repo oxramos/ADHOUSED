@@ -108,6 +108,31 @@ public struct FocusTimerSession: Codable, Hashable, Identifiable, Sendable {
         }
     }
 
+    /// Makes the countdown longer or shorter and keeps the time it has already run. When that was longer than the new
+    /// length, a new countdown starts now.
+    public mutating func setLength(minutes: Int, at now: Date = .now) {
+        let length = TimeInterval(max(1, minutes) * 60)
+        let alreadyRun = plannedSeconds - remaining(at: now)
+        let left = alreadyRun < length ? length - alreadyRun : length
+        plannedSeconds = length
+        if isPaused {
+            remainingWhenPaused = left
+        } else {
+            endsAt = now.addingTimeInterval(left)
+        }
+    }
+
+    /// Follows an edit of the chore's steps. The ones that were ticked off stay that way, wherever they are now.
+    mutating func replaceSteps(with newSteps: [String]) {
+        var finished = finishedStepIndexes.filter(steps.indices.contains).map { steps[$0] }
+        steps = newSteps
+        finishedStepIndexes = newSteps.indices.filter { index in
+            guard let match = finished.firstIndex(of: newSteps[index]) else { return false }
+            finished.remove(at: match)
+            return true
+        }
+    }
+
     public mutating func toggleStep(at index: Int) {
         guard steps.indices.contains(index) else { return }
         if let position = finishedStepIndexes.firstIndex(of: index) {

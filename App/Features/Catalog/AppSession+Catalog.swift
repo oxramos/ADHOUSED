@@ -13,18 +13,7 @@ extension AppSession {
         let batch = StarterCatalogSeeder.startingOrder(of: templates)
             .map { (template: $0, seed: seed, assignment: assignment) }
         var added: [ChoreTask] = []
-        attempt {
-            do {
-                let chores = try TaskActionService.adoptCatalogTemplates(batch, in: context)
-                // "Just done" is a real date. The other two are only there to spread chores out.
-                if seed != .fresh { chores.forEach { $0.startNotDoneYet() } }
-                try context.save()
-                added = chores
-            } catch {
-                context.rollback()
-                throw error
-            }
-        }
+        attempt { added = try TaskActionService.adoptCatalogTemplates(batch, in: context) }
         guard let first = added.first else { return false }
 
         let ids = added.map(\.id)

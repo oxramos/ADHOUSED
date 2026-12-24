@@ -55,7 +55,6 @@ struct ChoreHistorySection: View {
 
     private func takeBack(_ entry: ChoreHistory.Entry) {
         guard let record = home.completions.first(where: { $0.id == entry.id }) else { return }
-        HapticsEngine.shared.playUndoRewind()
         withAnimation(.snappy) { session.takeBack(record, in: modelContext) }
     }
 }
@@ -86,28 +85,14 @@ private struct CadenceNotice: View {
             FlowChipLayout(horizontalSpacing: 8, verticalSpacing: 0) {
                 Button("Change to \(interval.title.midSentence)") { use(interval) }
                     .buttonStyle(.ad(.secondary, size: .small))
-                Button("Keep it as it is", action: keep)
+                Button("Keep it as it is") { session.keepAsItIs(chore, in: modelContext) }
                     .buttonStyle(.ad(.quiet, size: .small))
             }
         }
     }
 
     private func use(_ interval: ChoreInterval) {
-        session.adjust(
-            chore,
-            of: home,
-            message: "\(chore.title) comes up \(interval.title.midSentence)",
-            in: modelContext
-        ) {
-            $0.schedule.interval = interval
-        }
-    }
-
-    /// Asks again in a month, if it still looks that way.
-    private func keep() {
-        session.changeHome(in: modelContext) {
-            chore.cadenceSuggestionDismissedUntil = Date.now.addingTimeInterval(30 * 86_400)
-            chore.noteEdit()
-        }
+        let message = "\(chore.title) comes up \(interval.title.midSentence)"
+        session.makeEasier(chore, of: home, message: message, in: modelContext) { $0.schedule.interval = interval }
     }
 }

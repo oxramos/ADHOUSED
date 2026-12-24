@@ -37,11 +37,11 @@ struct AppShell: View {
         }
         .fullScreenCover(isPresented: $session.isTimerPresented, onDismiss: session.presentationDidDismiss) {
             FocusTimerScreen(home: home)
-                .saveFailureAlert()
+                .failureAlert()
                 .navigationTransition(.zoom(sourceID: "timer", in: timerTransition))
         }
         .overlay { CompletionCelebration(trigger: session.completionCount) }
-        .saveFailureAlert(isFrontmost: session.sheet == nil && !session.isTimerPresented)
+        .failureAlert(isFrontmost: session.sheet == nil && !session.isTimerPresented)
     }
 
     /// Tapping Add opens quick add and leaves the current tab where it was.
@@ -58,29 +58,30 @@ struct AppShell: View {
     }
 }
 
-private struct SaveFailureAlert: ViewModifier {
+private struct FailureAlert: ViewModifier {
     let isFrontmost: Bool
     @Environment(AppSession.self) private var session
 
     func body(content: Content) -> some View {
         content.alert(
-            "That wasn't saved",
+            session.failure?.title ?? "",
             isPresented: Binding(
-                get: { isFrontmost && session.saveFailure != nil },
-                set: { if !$0 { session.saveFailure = nil } }
-            )
-        ) {
+                get: { isFrontmost && session.failure != nil },
+                set: { if !$0 { session.failure = nil } }
+            ),
+            presenting: session.failure
+        ) { _ in
             Button("OK") {}
-        } message: {
-            Text("\(session.saveFailure ?? "") Your chores are unchanged. Please try again.")
+        } message: { failure in
+            Text(failure.message)
         }
     }
 }
 
 extension View {
     /// Only the frontmost presentation can show an alert, so sheets and the timer attach their own.
-    func saveFailureAlert(isFrontmost: Bool = true) -> some View {
-        modifier(SaveFailureAlert(isFrontmost: isFrontmost))
+    func failureAlert(isFrontmost: Bool = true) -> some View {
+        modifier(FailureAlert(isFrontmost: isFrontmost))
     }
 }
 

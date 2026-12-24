@@ -97,18 +97,23 @@ public extension TaskActionService {
         in context: ModelContext,
         now: Date = .now
     ) throws -> Bool {
-        guard let chore = try chore(taskID, in: context) else { return false }
+        let chore = try chore(taskID, in: context)
         let completions = try context.fetch(FetchDescriptor<CompletionRecord>(
             predicate: #Predicate { $0.taskID == taskID },
             sortBy: [SortDescriptor(\.completedAt, order: .reverse)]
         ))
-        let wanted = explicitCompletionID ?? chore.pendingUndoCompletionID
+        let wanted = explicitCompletionID ?? chore?.pendingUndoCompletionID
         guard let completion = wanted.map({ id in completions.first { $0.id == id } }) ?? completions.first else {
             return false
         }
 
         let removal = RemovalLog.Entry(id: completion.id, subject: .completion, date: now)
         try save(in: context) {
+            // Earlier versions deleted chores without their history, so there may be nothing but the completion.
+            guard let chore else {
+                context.delete(completion)
+                return
+            }
             if chore.pendingUndoCompletionID == completion.id {
                 chore.pendingUndoCompletionID = nil
                 chore.pendingUndoExpiresAt = nil

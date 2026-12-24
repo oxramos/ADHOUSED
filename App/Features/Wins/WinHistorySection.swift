@@ -65,7 +65,7 @@ private struct WinRow: View {
     }
 }
 
-/// A win from another day. Taking it back is one tap further away, because that can't be undone.
+/// A win from another day. Taking it back is one tap further away, because hardly anyone wants to.
 private struct EarlierWinRow: View {
     let record: CompletionRecord
     let chore: ChoreTask?
@@ -100,14 +100,11 @@ private struct EarlierWinRow: View {
                 if let chore, !chore.isArchived {
                     Button("Show details", systemImage: "info.circle") { session.present(.choreDetail(chore)) }
                 }
-                Button("This didn't happen", systemImage: "arrow.uturn.backward", action: takeBack)
+                Button("This didn't happen", systemImage: "arrow.uturn.backward") {
+                    withAnimation(.snappy) { session.takeBack(record, in: modelContext) }
+                }
             }
         }
         .padding(.leading, 6)
-    }
-
-    private func takeBack() {
-        HapticsEngine.shared.playUndoRewind()
-        withAnimation(.snappy) { session.takeBack(record, in: modelContext) }
     }
 }

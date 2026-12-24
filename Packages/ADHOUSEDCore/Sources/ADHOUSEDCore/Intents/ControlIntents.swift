@@ -26,7 +26,6 @@ public struct SetTimerRunningIntent: SetValueIntent, ChoreActionIntentProtocol {
             timer.reload()
             await timer.cancel().value
         }
-        IntentHome.reloadControls()
         return .result()
     }
 }

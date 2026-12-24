@@ -98,6 +98,38 @@ struct FocusTimerSessionTests {
         #expect(pastZero.activeSeconds(at: after(20)) == 12 * 60)
     }
 
+    @Test("Another length keeps the time that has run already")
+    func changingLength() {
+        var timer = timer()
+        timer.setLength(minutes: 15, at: after(4))
+        #expect(timer.remaining(at: after(4)) == .minutes(11))
+        #expect(timer.plannedSeconds == .minutes(15))
+        timer.setLength(minutes: 5, at: after(4))
+        #expect(timer.remaining(at: after(4)) == .minutes(1))
+        #expect(timer.countdownInterval == start...after(5))
+        #expect(timer.activeSeconds(at: after(4)) == 4 * 60)
+    }
+
+    @Test("A length that's over already starts from now")
+    func changingToLessThanSpent() {
+        var timer = timer()
+        timer.setLength(minutes: 5, at: after(7))
+        #expect(timer.remaining(at: after(7)) == .minutes(5))
+        #expect(timer.fractionRemaining(at: after(7)) == 1)
+        #expect(timer.activeSeconds(at: after(12)) == 12 * 60)
+    }
+
+    @Test("A paused timer takes another length and stays paused")
+    func changingLengthWhilePaused() {
+        var timer = timer()
+        timer.pause(at: after(4))
+        timer.setLength(minutes: 20, at: after(9))
+        #expect(timer.isPaused)
+        #expect(timer.remaining(at: after(30)) == .minutes(16))
+        timer.resume(at: after(30))
+        #expect(timer.endsAt == after(46))
+    }
+
     @Test("Work past zero counts too, unless nobody came back to the timer")
     func workingLonger() {
         var timer = timer()
@@ -129,6 +161,19 @@ struct FocusTimerSessionTests {
         #expect(timer.nextStep == "Fill the sink")
         timer.toggleStep(at: 0)
         timer.toggleStep(at: 2)
+        #expect(timer.nextStep == nil)
+    }
+
+    @Test("When the steps are edited, the ones that were ticked off stay that way")
+    func editingSteps() {
+        var timer = timer(steps: ["Fill the sink", "Wash", "Dry", "Wash"])
+        timer.toggleStep(at: 2)
+        timer.toggleStep(at: 1)
+        timer.replaceSteps(with: ["Wash", "Rinse", "Wash", "Dry"])
+        #expect(timer.finishedStepIndexes == [0, 3])
+        #expect(timer.nextStep == "Rinse")
+        timer.replaceSteps(with: [])
+        #expect(timer.finishedStepIndexes.isEmpty)
         #expect(timer.nextStep == nil)
     }
 

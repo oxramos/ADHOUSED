@@ -11,7 +11,7 @@ struct AppSheetContent: View {
             .presentationBackground(theme.canvasBackground)
             .presentationDragIndicator(.visible)
             .tint(theme.accentPrimary)
-            .saveFailureAlert()
+            .failureAlert()
     }
 
     @ViewBuilder

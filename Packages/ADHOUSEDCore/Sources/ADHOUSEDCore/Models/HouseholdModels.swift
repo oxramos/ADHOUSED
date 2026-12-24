@@ -124,7 +124,7 @@ public enum ScheduleMode: String, Codable, CaseIterable, Identifiable, Sendable 
         switch self {
         case .rollingFromLastDone: "The clock restarts each time you finish, so it never piles up."
         case .fixedCalendar: "For things tied to a date, like trash pickup or rent."
-        case .flexibleWhenAble: "Never overdue and never nags. Pick it up when you have time."
+        case .flexibleWhenAble: "Comes up now and then, and waits until you have time."
         }
     }
 }
@@ -1325,6 +1325,7 @@ public struct OpenChoresDigestConfig: Codable, Equatable, Sendable {
     }
 }
 
+/// What someone said in today's check-in.
 public struct DailyCapacity: Codable, Equatable, Sendable {
     public enum Energy: String, Codable, CaseIterable, Identifiable, Sendable {
         case low
@@ -1343,20 +1344,50 @@ public struct DailyCapacity: Codable, Equatable, Sendable {
     }
 
     public var energy: Energy
-    public var minutesAvailable: Int? // nil = no limit
-    public var dayStart: Date
+    /// How much time there is from the check-in on. `nil` is no limit.
+    public var minutesAvailable: Int?
+    public var checkedInAt: Date
+    /// How long everything done since took. This comes from the history, so it isn't stored.
+    public private(set) var minutesDone = 0
 
-    public init(
-        energy: Energy,
-        minutesAvailable: Int?,
-        dayStart: Date = Calendar.current.startOfDay(for: .now)
-    ) {
-        self.energy = energy
-        self.minutesAvailable = minutesAvailable
-        self.dayStart = dayStart
+    private enum CodingKeys: String, CodingKey {
+        case energy, minutesAvailable
+        // Before 2.0 this was only the day.
+        case checkedInAt = "dayStart"
     }
 
+    public init(energy: Energy, minutesAvailable: Int?, checkedInAt: Date = .now) {
+        self.energy = energy
+        self.minutesAvailable = minutesAvailable
+        self.checkedInAt = checkedInAt
+    }
+
+    /// `nil` is no limit.
+    public var minutesLeft: Int? { minutesAvailable.map { max(0, $0 - minutesDone) } }
+
     public func isCurrentDay(at now: Date = .now, calendar: Calendar = .current) -> Bool {
-        calendar.isDate(dayStart, inSameDayAs: now)
+        calendar.isDate(checkedInAt, inSameDayAs: now)
+    }
+
+    /// The same check-in with what someone has done since taken off the time.
+    /// - Parameter memberID: Whose check-in it is. In a home of one that's `nil`, because everything counts.
+    public func counting(_ history: [CompletionRecord], by memberID: UUID?, of chores: [ChoreTask]) -> DailyCapacity {
+        let since = history.filter {
+            $0.completedAt >= checkedInAt && (memberID == nil || $0.completedByMemberID == memberID)
+        }
+        let seconds = since.reduce(0) { total, record in
+            total + record.secondsSpent(on: chores.first { $0.id == record.taskID })
+        }
+        var result = self
+        result.minutesDone = Int((Double(seconds) / 60).rounded(.up))
+        return result
+    }
+}
+
+public extension CompletionRecord {
+    /// How long it took: what a timer counted, or else what the chore usually takes.
+    func secondsSpent(on chore: ChoreTask?) -> Int {
+        if let sprintSecondsElapsed, sprintSecondsElapsed > 0 { return sprintSecondsElapsed }
+        return max(1, chore?.estimatedMinutes ?? 5) * 60
     }
 }

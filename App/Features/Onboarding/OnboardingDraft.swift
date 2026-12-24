@@ -53,23 +53,14 @@ struct OnboardingDraft: Codable, Equatable {
             let name = person.trimmedName.isEmpty ? "Me" : person.trimmedName
             specs.append((name, person.emoji, PersonDraft.accentHex(besides: specs.map(\.hex))))
         }
-        let home = try TaskActionService.bootstrapHousehold(
+        try TaskActionService.bootstrapHousehold(
             householdName: "",
             memberSpecs: specs,
             selectedTemplates: chores.map { (template: $0, seed: .autoStagger, assignment: assignment) },
+            daytime: (dayStart, dayEnd),
             in: context
         )
         Self.forget()
-        do {
-            home.awakeStartMinutes = dayStart
-            home.awakeEndMinutes = dayEnd
-            try context.fetch(FetchDescriptor<ChoreTask>()).forEach { $0.startNotDoneYet() }
-            try context.save()
-        } catch {
-            // The home itself is saved already. It just keeps the usual hours.
-            context.rollback()
-            throw error
-        }
     }
 }
 

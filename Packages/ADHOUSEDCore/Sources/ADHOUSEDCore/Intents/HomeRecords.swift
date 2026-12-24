@@ -22,6 +22,16 @@ struct HomeRecords {
         activeMember = members.first { $0.id == activeID } ?? members.first
     }
 
+    /// Today's check-in, with what this person has done since taken off the time.
+    func capacity(at now: Date) -> DailyCapacity? {
+        guard let capacity = ADHOUSEDPreferences.shared.activeDailyCapacity(at: now) else { return nil }
+        let start = capacity.checkedInAt
+        let history = try? context.fetch(
+            FetchDescriptor<CompletionRecord>(predicate: #Predicate { $0.completedAt >= start && $0.completedAt <= now })
+        )
+        return capacity.counting(history ?? [], by: members.count > 1 ? activeMember?.id : nil, of: chores)
+    }
+
     /// When reminders for the whole home start again, whether a pause or a break stopped them. `nil` while they are on.
     func remindersReturn(at now: Date) -> Date? {
         [household?.awayPauseUntil, ADHOUSEDPreferences.shared.activeVacationBreak(at: now)?.endDate]

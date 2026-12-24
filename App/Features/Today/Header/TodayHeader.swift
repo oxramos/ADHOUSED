@@ -41,7 +41,7 @@ struct TodayHeader: View {
 }
 
 /// Fills as chores get done, with their number inside.
-private struct DayRing: View {
+struct DayRing: View {
     let progress: Double
     let done: Int
     @ScaledMetric private var size: CGFloat = 72

@@ -95,9 +95,8 @@ struct FocusTimerScreen: View {
     }
 
     private func changeLength(to minutes: Int) {
-        guard let chore else { return }
         HapticsEngine.shared.playMechanicalTap()
-        controller.changeLength(to: minutes, for: chore)
+        controller.setLength(minutes: minutes)
     }
 
     private func stop() {
@@ -105,8 +104,8 @@ struct FocusTimerScreen: View {
         HapticsEngine.shared.playMechanicalTap()
         controller.cancel()
         session.offerUndo("Timer stopped", systemImage: "timer") { [controller, modelContext] in
-            guard let chore = modelContext.activeChore(running.taskID) else { return }
-            controller.restart(running, for: chore)
+            guard modelContext.activeChore(running.taskID) != nil else { return }
+            controller.restore(running)
         }
     }
 
@@ -124,8 +123,8 @@ struct FocusTimerScreen: View {
     /// The win was taken back, so the chore isn't done after all.
     private func resumeAfterUndo() {
         guard let undone = finished?.timer else { return }
-        if !undone.isTimeUp(), let chore = home.item(for: undone.taskID)?.chore {
-            controller.restart(undone, for: chore)
+        if !undone.isTimeUp(), home.item(for: undone.taskID) != nil {
+            controller.restore(undone)
         } else {
             dismiss()
         }

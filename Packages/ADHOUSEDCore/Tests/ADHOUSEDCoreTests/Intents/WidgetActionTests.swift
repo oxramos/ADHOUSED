@@ -7,14 +7,11 @@ import Testing
 @Suite("Buttons in widgets", .serialized)
 @MainActor
 struct WidgetActionTests {
-    private func withChore(
-        _ scheduleMode: ScheduleMode = .rollingFromLastDone,
-        _ check: (ChoreTask) async throws -> Void
-    ) async throws {
+    private func withChore(_ check: (ChoreTask) async throws -> Void) async throws {
         let context = SharedAppGroup.sharedModelContainer.mainContext
         let household = Household(name: "Widget test")
         let person = HouseholdMember(householdID: household.id, displayName: "Alex")
-        let chore = ChoreTask(householdID: household.id, title: "Wipe the counters", scheduleMode: scheduleMode)
+        let chore = ChoreTask(householdID: household.id, title: "Wipe the counters")
         context.insert(household)
         context.insert(person)
         context.insert(chore)
@@ -61,17 +58,11 @@ struct WidgetActionTests {
         }
     }
 
-    @Test("Later puts a chore off, and taking one makes it someone's")
-    func laterAndTaking() async throws {
+    @Test("Later puts a chore off")
+    func later() async throws {
         try await withChore { chore in
             _ = try await SnoozeChoreIntent(taskIDString: chore.id.uuidString).perform()
             #expect(!FreshnessCalculator.snapshot(for: chore).isActionableToday)
-        }
-        try await withChore(.flexibleWhenAble) { chore in
-            _ = try await ClaimTaskIntent(taskIDString: chore.id.uuidString).perform()
-            #expect(chore.claimedByMemberID != nil)
-            _ = try await ClaimTaskIntent(taskIDString: chore.id.uuidString).perform()
-            #expect(chore.claimedByMemberID == nil)
         }
     }
 

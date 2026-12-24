@@ -51,6 +51,34 @@ struct SettingUpTests {
         #expect(try phone.preferences.activeMemberID == phone.people.first?.id)
     }
 
+    @Test("New chores come up on their day, but nobody has done them yet unless they say so")
+    func notDoneYet() throws {
+        try setUp(name: "", people: ["Alex"], chores: selection(["Dishes"], seed: .dueSoon) + selection(["Mop"], seed: .fresh))
+        let (dishes, mop) = (try phone.find("Dishes"), try phone.find("Mop"))
+        #expect(dishes.lastCompletedAt == nil)
+        #expect(!FreshnessCalculator.snapshot(for: dishes, now: TestTime.noon).isActionableToday)
+        #expect(mop.lastCompletedAt == TestTime.noon)
+        #expect(mop.freshnessAnchorDate == nil)
+    }
+
+    @Test("The hours for reminders are saved along with the home")
+    func daytime() throws {
+        try phone.act { context, now in
+            try TaskActionService.bootstrapHousehold(
+                householdName: "",
+                memberSpecs: [],
+                selectedTemplates: [],
+                daytime: (start: 7 * 60, end: 20 * 60),
+                in: context,
+                preferences: phone.preferences,
+                now: now
+            )
+        }
+        let home = try #require(try phone.home)
+        #expect(home.awakeStartMinutes == 7 * 60)
+        #expect(home.awakeEndMinutes == 20 * 60)
+    }
+
     @Test("Without a name or people there's still a home for one")
     func nothingFilledIn() throws {
         #expect(try setUp(name: "  ", people: []).name == "Our home")

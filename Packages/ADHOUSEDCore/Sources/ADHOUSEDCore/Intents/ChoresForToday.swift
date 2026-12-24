@@ -29,7 +29,12 @@ struct ChoresForToday {
             now: now
         )
 
-        due = Self.plan(items.filter(\.snapshot.isActionableToday), memberID: memberID, now: now)
+        due = Self.plan(
+            items.filter(\.snapshot.isActionableToday),
+            for: home.capacity(at: now),
+            memberID: memberID,
+            now: now
+        )
         func rank(_ item: Item) -> Int { Self.pickupRank(item, memberID: memberID, now: now) }
         whenAble = items.filter(\.snapshot.isOpenFlexiblePickup).sorted { rank($0) < rank($1) }
         comingUp = items
@@ -37,9 +42,8 @@ struct ChoresForToday {
             .sorted { $0.snapshot.dueDate < $1.snapshot.dueDate }
     }
 
-    /// Leaves out what today's check-in said there is no energy for, and puts the best chore to do next at the top.
-    private static func plan(_ due: [Item], memberID: UUID?, now: Date) -> [Item] {
-        let capacity = ADHOUSEDPreferences.shared.activeDailyCapacity(at: now)
+    /// Leaves out what today's check-in has no room for, and puts the best chore to do next at the top.
+    private static func plan(_ due: [Item], for capacity: DailyCapacity?, memberID: UUID?, now: Date) -> [Item] {
         var planned = due
         if let capacity {
             let plan = DayPlanner.buildTodayPlan(from: due, capacity: capacity, memberID: memberID, now: now).planIDSet

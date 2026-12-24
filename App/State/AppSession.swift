@@ -28,13 +28,15 @@ enum AppSheet: Identifiable {
     case sharing
     case settings(SettingsPage?)
 
-    var id: String {
+    /// Tells chores apart by object. Their own `id` can't be read anymore once another iPhone deleted the chore, and
+    /// SwiftUI still asks for this while the sheet closes.
+    var id: AnyHashable {
         switch self {
         case .quickAdd: "quickAdd"
         case .newChore: "newChore"
-        case .editChore(let chore): "edit-\(chore.id)"
-        case .choreDetail(let chore): "detail-\(chore.id)"
-        case .notToday(let chore): "notToday-\(chore.id)"
+        case .editChore(let chore): ["edit", ObjectIdentifier(chore)] as [AnyHashable]
+        case .choreDetail(let chore): ["detail", ObjectIdentifier(chore)] as [AnyHashable]
+        case .notToday(let chore): ["notToday", ObjectIdentifier(chore)] as [AnyHashable]
         case .helpMeChoose: "helpMeChoose"
         case .checkIn: "checkIn"
         case .breaks: "breaks"
@@ -42,6 +44,23 @@ enum AppSheet: Identifiable {
         case .sharing: "sharing"
         case .settings: "settings"
         }
+    }
+}
+
+/// Something that didn't work, and what to do about it.
+struct Failure {
+    var title = "That wasn't saved"
+    let message: String
+
+    /// For a change to the home that was taken back because it couldn't be saved.
+    init(saving error: any Error) {
+        message = (error as? any LocalizedError)?.errorDescription
+            ?? "Your chores are unchanged. If this keeps happening, make some room on this iPhone and try again."
+    }
+
+    init(title: String, message: String) {
+        self.title = title
+        self.message = message
     }
 }
 
@@ -77,8 +96,8 @@ final class AppSession {
     /// Goes up by one with every completed chore. Celebrations watch it.
     private(set) var completionCount = 0
 
-    /// Why the last change couldn't be saved, shown in an alert until dismissed.
-    var saveFailure: String?
+    /// Shown in an alert until dismissed.
+    var failure: Failure?
 
     // MARK: Undo
 
@@ -183,9 +202,10 @@ final class AppSession {
             HapticsEngine.shared.playCompletionCelebration()
             settle(chore.id, from: freshnessBefore)
             withAnimation(.snappy) { completionCount += 1 }
+            let (choreID, completionID) = (chore.id, record.id)
             offerUndo("\(chore.title) done", systemImage: "checkmark.circle.fill") {
-                self.settling[record.taskID] = nil
-                self.takeBack(record, in: context)
+                self.settling[choreID] = nil
+                self.attempt { _ = try TaskActionService.removeCompletion(completionID, in: context) }
             }
         }
     }
@@ -199,18 +219,27 @@ final class AppSession {
                 in: context
             ) else { return }
             HapticsEngine.shared.playCompletionCelebration()
+            let completionID = record.id
             offerUndo("Progress on \(chore.title) saved", systemImage: "circle.lefthalf.filled") {
-                self.takeBack(record, in: context)
+                self.attempt { _ = try TaskActionService.removeCompletion(completionID, in: context) }
             }
         }
     }
 
-    /// Removes a completion and puts the chore back the way it was before.
+    /// Removes a win from the history. When it was the chore's last one, the chore is open again.
     func takeBack(_ record: CompletionRecord, in context: ModelContext) {
-        let choreID = record.taskID
-        let recordID = record.id
+        let chore = chore(record.taskID, in: context)
+        let isLatest = !record.isPartial && chore?.lastCompletedAt == record.completedAt
+        let title = isLatest ? chore?.title : nil
         attempt {
-            _ = try TaskActionService.undoLastCompletion(taskID: choreID, explicitCompletionID: recordID, in: context)
+            guard let removed = try TaskActionService.removeCompletion(record.id, in: context) else { return }
+            HapticsEngine.shared.playUndoRewind()
+            offerUndo(
+                title.map { "\($0) is open again" } ?? "Removed from your history",
+                systemImage: "arrow.uturn.backward.circle.fill"
+            ) {
+                self.attempt { try TaskActionService.putBack(removed, in: context) }
+            }
         }
     }
 
@@ -219,7 +248,7 @@ final class AppSession {
         do {
             try change()
         } catch {
-            saveFailure = error.localizedDescription
+            failure = Failure(saving: error)
         }
     }
 

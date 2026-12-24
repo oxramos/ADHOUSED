@@ -272,10 +272,7 @@ public enum InsightsEngine {
         let weekStart = startOfDay(6, daysBefore: now, calendar: calendar)
         let tasksByID = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let week = completions.filter { $0.completedAt >= weekStart }
-        let seconds = week.reduce(0) { total, record in
-            if let timed = record.sprintSecondsElapsed, timed > 0 { return total + timed }
-            return total + (tasksByID[record.taskID]?.estimatedMinutes ?? 5) * 60
-        }
+        let seconds = week.reduce(0) { $0 + $1.secondsSpent(on: tasksByID[$1.taskID]) }
 
         let rooms = RoomCategory.allCases.map { room in
             let health = FreshnessCalculator.roomHealth(room: room, tasks: tasks, now: now, calendar: calendar)

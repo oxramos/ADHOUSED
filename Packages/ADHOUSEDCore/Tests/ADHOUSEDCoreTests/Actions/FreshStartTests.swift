@@ -39,6 +39,7 @@ struct FreshStartTests {
                 maxPerDay: perDay,
                 keepAlarmTierToday: keepsAlarms,
                 in: context,
+                preferences: phone.preferences,
                 now: now,
                 calendar: calendar
             )
@@ -71,6 +72,21 @@ struct FreshStartTests {
         }
         try start()
         #expect(try due() == ["Chore 1", "Chore 2", "Chore 3", "Pet medicine"])
+    }
+
+    @Test("What someone else has to do stays where it is")
+    func onlyOnesOwn() throws {
+        let people = try phone.people.map(\.id)
+        phone.preferences.activeMemberID = people[1]
+        for (index, title) in pile.enumerated() {
+            try phone.edit(title) { chore in
+                chore.assignmentMode = .assigned
+                chore.assignedMemberIDs = [people[index % 2]]
+            }
+        }
+        // The medicine and one of Sam's stay, and only Sam's other two are given another day.
+        #expect(try start().spreadTaskCount == 2)
+        #expect(try phone.chores.filter { $0.deferredUntilDate != nil }.map(\.responsibleMemberID) == [people[1], people[1]])
     }
 
     @Test("Chores on set days get a day of their own as well")

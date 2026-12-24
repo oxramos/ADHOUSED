@@ -39,7 +39,7 @@ public enum DayPlanner {
         if task.isActionable(forMemberID: memberID, at: now) { score += 10 }
         if let capacity {
             score += energyFit(task.energyLevel, capacity.energy)
-            if let minutes = capacity.minutesAvailable, task.estimatedMinutes > minutes { score -= 50 }
+            if let minutes = capacity.minutesLeft, task.estimatedMinutes > minutes { score -= 50 }
         }
         // Something that keeps being postponed comes up a little sooner, and quick things are easy to start with.
         if task.deferralCount >= 2 { score += 4 }
@@ -84,8 +84,8 @@ public enum DayPlanner {
         return ranked(others.isEmpty ? choices : others, capacity: capacity, memberID: memberID, now: now).first?.task
     }
 
-    /// Fills the day with the chores that suit it best. There's always at least one, however little time or energy
-    /// there is.
+    /// Fills what's left of the day with the chores that suit it best. There's always one to start with, however little
+    /// time or energy there is. Once something is done, a day can be full.
     public static func buildTodayPlan(
         from pairs: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)],
         capacity: DailyCapacity,
@@ -95,14 +95,14 @@ public enum DayPlanner {
         let due = pairs.filter { task, snapshot in isWaiting(task, at: now) && snapshot.isActionableToday }
         let chores = ranked(due, capacity: capacity, memberID: memberID, now: now).map(\.task)
 
-        var minutesLeft = capacity.minutesAvailable ?? .max
+        var minutesLeft = capacity.minutesLeft ?? .max
         var planned = chores.filter { chore in
             let minutes = max(1, chore.estimatedMinutes)
             guard isEnergyCompatible(chore.energyLevel, with: capacity.energy), minutes <= minutesLeft else { return false }
             minutesLeft -= minutes
             return true
         }
-        if planned.isEmpty {
+        if planned.isEmpty, capacity.minutesDone == 0 {
             let suitable = chores.filter { isEnergyCompatible($0.energyLevel, with: capacity.energy) }
             let shortest = (suitable.isEmpty ? chores : suitable).min { $0.estimatedMinutes < $1.estimatedMinutes }
             planned = [shortest].compactMap { $0 }

@@ -10,10 +10,10 @@ public enum ChoreIndexer {
     private static var indexed: [ChoreEntity.ID: ChoreEntity]?
     private static var latest: Task<Void, Never>?
 
-    /// Call this at launch and whenever chores change, with all of them. Archived ones are left out.
-    public static func update(with chores: [ChoreTask]) async {
+    /// Call this at launch and whenever chores change, with all that aren't archived.
+    public static func update(with chores: some Collection<ChoreEntity>) async {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
-        let entities = chores.filter { !$0.isArchived }.map(ChoreEntity.init)
+        let entities = Array(chores)
         let previous = latest
         let update = Task {
             // One after the other, so that older chores can't end up on top of newer ones.

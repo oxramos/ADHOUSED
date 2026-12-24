@@ -6,6 +6,10 @@
 	<string>$(ADHOUSED_APP_GROUP)</string>
 	<key>ADHOUSEDCloudKitContainerEnabled</key>
 	<true/>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -50,6 +54,27 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CKSharingSupported</key>
 	<true/>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Ad Housed</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>add housed</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>A D Housed</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>ay dee housed</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>ADHD Housed</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>ay dee aitch dee housed</string>
+		</dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
@@ -98,6 +123,7 @@
 	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>fetch</string>
 		<string>remote-notification</string>
 	</array>
 	<key>UILaunchScreen</key>

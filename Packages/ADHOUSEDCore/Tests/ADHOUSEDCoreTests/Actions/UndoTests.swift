@@ -152,6 +152,64 @@ struct UndoTests {
         #expect(dishes.responsibleMemberID == alex)
     }
 
+    // MARK: Putting it back after all
+
+    private func state(of chore: ChoreTask) -> [String: SyncValue] {
+        ChoreTask.syncFields.values(of: chore)
+    }
+
+    private func remove(_ completion: CompletionRecord?) throws -> TaskActionService.RemovedCompletion {
+        let id = try #require(completion?.id)
+        let removed = try phone.act { try TaskActionService.removeCompletion(id, in: $0, now: $1) }
+        return try #require(removed)
+    }
+
+    @Test("Everything is as it was after changing one's mind twice", arguments: [0, 1, 2])
+    func puttingBack(position: Int) throws {
+        try phone.edit("Dishes", at: monday.addingTimeInterval(-60)) { chore in
+            chore.assignmentMode = .alternating
+            chore.assignedMemberIDs = [alex, sam]
+            chore.deferralCount = 2
+        }
+        for (person, day) in [(alex, monday), (sam, wednesday), (alex, friday)] {
+            try phone.finish("Dishes", by: person, at: day)
+        }
+        let before = state(of: dishes)
+        let history = try phone.completions.map { CompletionRecord.syncFields.values(of: $0) }
+
+        let removed = try remove(phone.completions[position])
+        #expect(try phone.completions.count == 2)
+        #expect(state(of: dishes) != before)
+        try phone.act { try TaskActionService.putBack(removed, in: $0, now: $1) }
+        #expect(state(of: dishes) == before)
+        #expect(try phone.completions.map { CompletionRecord.syncFields.values(of: $0) } == history)
+    }
+
+    @Test("What was changed in the meantime stays, and the other iPhone takes it for a new one")
+    func puttingBackAfterAnEdit() throws {
+        let completion = try phone.finish("Dishes", by: alex, at: monday)
+        let oldID = completion?.id
+        let removed = try remove(completion)
+        try phone.edit("Dishes") { $0.title = "Wash up" }
+        try phone.act { try TaskActionService.putBack(removed, in: $0, now: $1) }
+        #expect(dishes.title == "Wash up")
+        #expect(dishes.lastCompletedAt == monday)
+        #expect(dishes.totalCompletionsCount == 1)
+        #expect(try phone.completions.first?.id != oldID)
+        #expect(phone.removalLog.entries.map(\.id) == [oldID])
+    }
+
+    @Test("A win whose chore was deleted by an earlier version can go too")
+    func withoutChore() throws {
+        let win = CompletionRecord(taskID: UUID(), householdID: UUID(), completedAt: monday)
+        phone.context.insert(win)
+        try phone.context.save()
+        let removed = try remove(win)
+        #expect(try phone.completions.isEmpty)
+        try phone.act { try TaskActionService.putBack(removed, in: $0, now: $1) }
+        #expect(try phone.completions.map(\.completedAt) == [monday])
+    }
+
     // MARK: Nothing to take back
 
     @Test("There may be nothing to take back")

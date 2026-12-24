@@ -118,7 +118,8 @@ extension CloudSave {
 }
 
 private extension [CloudSave] {
-    func answers(_ answer: Result<CloudStamp, CloudSyncError>) -> [String: Result<CloudStamp, CloudSyncError>] {
+    // Inside an array, `Result` alone means something else.
+    func answers(_ answer: Swift.Result<CloudStamp, CloudSyncError>) -> [String: Swift.Result<CloudStamp, CloudSyncError>] {
         reduce(into: [:]) { answers, save in answers[save.name] = answer }
     }
 }

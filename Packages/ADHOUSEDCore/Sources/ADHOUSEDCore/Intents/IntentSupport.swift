@@ -1,9 +1,6 @@
 import AppIntents
 import Foundation
 import SwiftData
-#if os(iOS)
-import WidgetKit
-#endif
 
 public struct ADHOUSEDCoreIntentsPackage: AppIntentsPackage {
     public init() {}
@@ -106,13 +103,5 @@ public enum IntentHome {
     /// The system may suspend the app as soon as the intent returns.
     public static func finishFollowUp() async {
         await TaskActionService.followUp?.value
-        reloadControls()
-    }
-
-    /// Controls show the next chore, the running timer and whether reminders are on.
-    static func reloadControls() {
-        #if os(iOS)
-        ControlCenter.shared.reloadAllControls()
-        #endif
     }
 }

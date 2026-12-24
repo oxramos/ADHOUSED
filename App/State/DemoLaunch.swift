@@ -19,6 +19,7 @@ enum DemoLaunch {
         if has("--reset") || has("--demo-household") {
             DemoHousehold.erase(in: context)
             FocusTimerController.shared.cancel()
+            OnboardingDraft.forget()
             preferences.hasCompletedOnboarding = false
             preferences.quietModeEnabled = false
             preferences.dailyCapacity = nil

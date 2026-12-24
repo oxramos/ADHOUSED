@@ -46,7 +46,7 @@ struct PreferencesTests {
         settings.hapticsEnabled = false
         settings.celebrationsEnabled = false
         settings.quietModeEnabled = true
-        settings.dailyCapacity = DailyCapacity(energy: .low, minutesAvailable: 15, dayStart: TestTime.noon)
+        settings.dailyCapacity = DailyCapacity(energy: .low, minutesAvailable: 15, checkedInAt: TestTime.noon)
         settings.defaultTimerMinutes = 25
         settings.liveActivityMode = .allDueToday
         settings.startsLiveActivityEachMorning = true
@@ -174,13 +174,26 @@ struct PreferencesTests {
     func capacity() throws {
         try withDefaults { defaults in
             let settings = ADHOUSEDPreferences(defaults: defaults)
-            settings.dailyCapacity = DailyCapacity(energy: .low, minutesAvailable: 15, dayStart: TestTime.noon)
+            settings.dailyCapacity = DailyCapacity(energy: .low, minutesAvailable: 15, checkedInAt: TestTime.noon)
             func capacity(at time: String) -> DailyCapacity? {
                 settings.activeDailyCapacity(at: TestTime.date(time), calendar: TestTime.london)
             }
             #expect(capacity(at: "2026-12-24 23:50")?.minutesAvailable == 15)
             #expect(capacity(at: "2026-12-25 00:10") == nil)
         }
+    }
+
+    @Test("A check-in that an earlier version stored still counts, and what was done since is never stored")
+    func storedCapacity() throws {
+        let day = TestTime.date("2026-12-24 00:00")
+        let stored = #"{"energy":"low","minutesAvailable":15,"dayStart":\#(day.timeIntervalSinceReferenceDate)}"#
+        let capacity = try JSONDecoder().decode(DailyCapacity.self, from: Data(stored.utf8))
+        #expect(capacity == DailyCapacity(energy: .low, minutesAvailable: 15, checkedInAt: day))
+
+        let win = CompletionRecord(taskID: UUID(), householdID: UUID(), completedAt: TestTime.noon)
+        let later = capacity.counting([win], by: nil, of: [])
+        #expect(later.minutesLeft == 10)
+        #expect(try JSONDecoder().decode(DailyCapacity.self, from: JSONEncoder().encode(later)) == capacity)
     }
 
     @Test("The visit before this one is remembered, not counting a quick look a moment ago")

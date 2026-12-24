@@ -55,6 +55,11 @@ public final class FocusTimerController {
     }
 
     @discardableResult
+    public func setLength(minutes: Int, now: Date = .now) -> Task<Void, Never> {
+        change { $0.setLength(minutes: minutes, at: now) }
+    }
+
+    @discardableResult
     public func toggleStep(at index: Int) -> Task<Void, Never> {
         change { $0.toggleStep(at: index) }
     }
@@ -62,6 +67,13 @@ public final class FocusTimerController {
     @discardableResult
     public func cancel() -> Task<Void, Never> {
         end(.cancelled)
+    }
+
+    /// Brings back a timer that ended a moment ago, as if it had never stopped.
+    @discardableResult
+    public func restore(_ ended: FocusTimerSession) -> Task<Void, Never> {
+        session = ended
+        return publish()
     }
 
     /// Called when a chore is marked done anywhere. Ends its timer and returns the seconds spent,
@@ -81,9 +93,9 @@ public final class FocusTimerController {
         if stored != session { session = stored }
     }
 
-    /// Drops a timer whose chore was deleted or archived, and follows a rename.
+    /// Drops a timer whose chore was deleted or archived, and follows changes to the chore's name, icon and steps.
     public func reconcile(in context: ModelContext) {
-        guard var current = session else { return }
+        guard let current = session else { return }
         let match: ChoreTask?
         do {
             try SharedStore.shared.refuseStandIn(context)
@@ -96,12 +108,14 @@ public final class FocusTimerController {
             cancel()
             return
         }
-        if current.taskTitle != chore.title || current.iconSymbol != chore.iconSymbol {
-            current.taskTitle = chore.title
-            current.iconSymbol = chore.iconSymbol
-            session = current
-            publish()
-        }
+        var updated = current
+        updated.taskTitle = chore.title
+        updated.iconSymbol = chore.iconSymbol
+        updated.room = chore.room
+        if updated.steps != chore.timerSteps { updated.replaceSteps(with: chore.timerSteps) }
+        guard updated != current else { return }
+        session = updated
+        publish()
     }
 
     // MARK: Saving and publishing
@@ -123,6 +137,7 @@ public final class FocusTimerController {
     @discardableResult
     private func publish(ending: Ending? = nil) -> Task<Void, Never> {
         save()
+        FollowUp.reloadControls()
         let session = session
         let previous = lastPublish
         let task = Task {

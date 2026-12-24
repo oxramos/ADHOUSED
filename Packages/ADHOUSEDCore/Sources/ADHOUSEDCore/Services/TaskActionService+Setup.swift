@@ -4,11 +4,13 @@ import SwiftData
 /// Setting up a home, adding chores from the catalog, and starting over.
 public extension TaskActionService {
     /// Creates the home, its people and their first chores. What's there already stays.
+    /// - Parameter daytime: When reminders may arrive, in minutes after midnight.
     @discardableResult
     static func bootstrapHousehold(
         householdName: String,
         memberSpecs: [(name: String, emoji: String, hex: String)],
         selectedTemplates: [(template: StarterChoreTemplate, seed: InitialFreshnessSeed, assignment: AssignmentMode)],
+        daytime: (start: Int, end: Int)? = nil,
         in context: ModelContext,
         preferences: ADHOUSEDPreferences = .shared,
         now: Date = .now
@@ -20,6 +22,7 @@ public extension TaskActionService {
         try save(in: context) {
             if household.modelContext == nil { context.insert(household) }
             household.name = name.isEmpty ? "Our home" : name
+            if let daytime { (household.awakeStartMinutes, household.awakeEndMinutes) = daytime }
             household.noteEdit(at: now)
             if members.isEmpty {
                 let specs = memberSpecs.isEmpty ? [("Me", "🦊", "#4E9F6E")] : memberSpecs
@@ -106,6 +109,13 @@ public extension TaskActionService {
         let peopleIDs = people.map(\.id)
         return selected.enumerated().map { index, item in
             let template = item.template
+            let startsFrom = StarterCatalogSeeder.initialLastCompletedDate(
+                for: template,
+                seed: item.seed,
+                indexInBatch: index,
+                totalBatchCount: selected.count,
+                now: now
+            )
             // Taking turns or choosing someone needs at least two people.
             let assignment = peopleIDs.count > 1 ? item.assignment : .anyone
             let assignedIDs = switch assignment {
@@ -123,13 +133,8 @@ public extension TaskActionService {
                 intervalCount: template.intervalCount,
                 fixedRuleKind: .weeklyDays,
                 fixedWeekdays: template.fixedWeekdays,
-                lastCompletedAt: StarterCatalogSeeder.initialLastCompletedDate(
-                    for: template,
-                    seed: item.seed,
-                    indexInBatch: index,
-                    totalBatchCount: selected.count,
-                    now: now
-                ),
+                // Only "just done" is a real date. The others spread chores out, and nobody did them on that day.
+                lastCompletedAt: item.seed == .fresh ? startsFrom : nil,
                 energyLevel: template.energyLevel,
                 estimatedMinutes: template.estimatedMinutes,
                 remindersEnabled: true,
@@ -139,6 +144,7 @@ public extension TaskActionService {
                 assignedMemberIDs: assignedIDs,
                 currentTurnIndex: assignedIDs.isEmpty ? 0 : index % assignedIDs.count,
                 firstStep: template.firstStep,
+                freshnessAnchorDate: item.seed == .fresh ? nil : startsFrom,
                 createdAt: now
             )
         }

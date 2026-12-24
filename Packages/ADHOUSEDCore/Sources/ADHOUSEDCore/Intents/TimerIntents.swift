@@ -27,7 +27,6 @@ public struct StartTimerIntent: ChoreActionIntentProtocol {
         let context = try IntentHome.open()
         let chore = try IntentHome.chore(taskIDString, in: context)
         await FocusTimerController.shared.start(chore, minutes: minutes > 0 ? minutes : nil).value
-        IntentHome.reloadControls()
         return .result()
     }
 }
@@ -78,7 +77,6 @@ public struct StopTimerIntent: ChoreActionIntentProtocol {
     public func perform() async throws -> some IntentResult {
         FocusTimerController.shared.reload()
         await FocusTimerController.shared.cancel().value
-        IntentHome.reloadControls()
         return .result()
     }
 }

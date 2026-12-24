@@ -515,7 +515,7 @@ struct TodayActivityTests {
         let small = home.chore("Trash", doneDaysBefore: now, minutes: 3)
         let big = home.chore("Garage", doneDaysBefore: now, minutes: 90)
         big.energyLevelRaw = EnergyLevel.deepClean.rawValue
-        let capacity = DailyCapacity(energy: .low, minutesAvailable: 10, dayStart: home.calendar.startOfDay(for: now))
+        let capacity = DailyCapacity(energy: .low, minutesAvailable: 10, checkedInAt: home.calendar.startOfDay(for: now))
         let state = planner(home, [big, small], at: now, capacity: capacity).plan(following: nil)?.state
         #expect(state?.chore?.id == small.id)
         #expect(state?.remainingCount == 1)

@@ -73,14 +73,18 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
             // Without a readable database the app is busy explaining that, and the invitation can be opened again
             // later.
             guard let context = try? IntentHome.open() else { return }
+            // Setup shows by itself how joining goes.
+            let isSetUp = ADHOUSEDPreferences.shared.hasCompletedOnboarding
             do {
                 try await HouseholdCloudSyncService.shared.acceptShareInvitation(metadata: metadata, in: context)
                 await ReminderCoordinator.shared.reconcileAll(in: context)
             } catch is CancellationError {
                 // Something newer took its place, like another invitation.
+                return
             } catch {
-                AppSession.shared.saveFailure = error.localizedDescription
+                // The service keeps what went wrong, and the sharing screen shows it.
             }
+            if isSetUp { AppSession.shared.present(.sharing) }
         }
     }
 }

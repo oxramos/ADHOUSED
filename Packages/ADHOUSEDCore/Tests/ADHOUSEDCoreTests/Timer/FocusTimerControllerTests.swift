@@ -56,14 +56,31 @@ struct FocusTimerControllerTests {
         #expect(timer.finish(choreID: try phone.find("Wash the dishes").id, now: after(8)) == nil)
     }
 
-    @Test("It follows a new name, and stops when its chore is archived or deleted")
+    @Test("One that was stopped by accident goes on as if nothing had happened")
+    func restoring() throws {
+        let phone = try TestPhone.alone(with: ["Wash the dishes"])
+        let timer = FocusTimerController(defaults: phone.defaults)
+        timer.start(try phone.find("Wash the dishes"), minutes: 10, now: start)
+        timer.setLength(minutes: 20, now: after(4))
+        let stopped = try #require(timer.session)
+        timer.cancel()
+        timer.restore(stopped)
+        #expect(timer.session?.activeSeconds(at: after(6)) == 6 * 60)
+        #expect(FocusTimerController(defaults: phone.defaults).session?.remaining(at: after(6)) == .minutes(14))
+    }
+
+    @Test("It follows a new name and new steps, and stops when its chore is archived or deleted")
     func keepingUp() throws {
         let phone = try TestPhone.alone(with: ["Dust", "Wash the dishes"])
         let timer = FocusTimerController(defaults: phone.defaults)
         timer.start(try phone.find("Wash the dishes"), minutes: 10, now: start)
-        try phone.edit("Wash the dishes") { $0.title = "Do the dishes" }
+        try phone.edit("Wash the dishes") { chore in
+            chore.title = "Do the dishes"
+            chore.microStepsText = "Fill the sink\nWash"
+        }
         timer.reconcile(in: phone.context)
         #expect(timer.session?.taskTitle == "Do the dishes")
+        #expect(timer.session?.steps == ["Fill the sink", "Wash"])
         #expect(FocusTimerController(defaults: phone.defaults).session?.taskTitle == "Do the dishes")
 
         try phone.edit("Do the dishes") { $0.isArchived = true }

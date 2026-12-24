@@ -122,7 +122,7 @@ private struct ReminderTest: View {
         Task {
             let result: Progress
             do {
-                try await TestReminder.send()
+                try await NagBudgetScheduler.shared.sendTestReminder()
                 result = .onItsWay
             } catch {
                 result = .failed

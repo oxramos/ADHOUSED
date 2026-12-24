@@ -20,11 +20,15 @@ struct AppRoot: View {
             .environment(\.adhousedTheme, theme)
             .fontDesign(theme.fontDesign)
             .tint(theme.accentPrimary)
-            .preferredColorScheme(preferences.fixedAppearanceIsDark.map { $0 ? .dark : .light })
+            .preferredColorScheme(preferredColorScheme)
             .onOpenURL(perform: open)
             .onChange(of: inbox.pending, initial: true) { followPendingRoute() }
             .onChange(of: scenePhase, initial: true) { _, phase in
-                if phase == .active { becomeActive() }
+                switch phase {
+                case .active: becomeActive()
+                case .background: BackgroundRefresh.schedule()
+                default: break
+                }
             }
             .modifier(BackupImportPrompt(backup: $incomingBackup))
     }
@@ -46,6 +50,12 @@ struct AppRoot: View {
         )
     }
 
+    /// Someone's own colors can turn a light theme dark, so system controls follow what the theme ended up as.
+    private var preferredColorScheme: ColorScheme? {
+        guard preferences.fixedAppearanceIsDark != nil else { return nil }
+        return theme.isDark ? .dark : .light
+    }
+
     private func becomeActive() {
         store.retry()
         preferences.reloadFromSharedDefaults()
@@ -55,6 +65,10 @@ struct AppRoot: View {
         followPendingRoute()
         guard store.health == .healthy else { return }
         Task {
+            // On a slow connection someone may leave again before the sync is through, and the Live Activity can only
+            // start while the app is in front.
+            await ReminderCoordinator.shared.reconcileAll(in: modelContext)
+            // The sharing screen shows what went wrong, and the service tries again by itself.
             try? await HouseholdCloudSyncService.shared.syncWithCloud(in: modelContext)
             timer.reconcile(in: modelContext)
             await ReminderCoordinator.shared.reconcileAll(in: modelContext)
@@ -109,6 +123,7 @@ private struct HouseholdView: View {
                 )
             }
             .onAppear(perform: chooseActiveMember)
+            .modifier(SystemKnowsChores(chores: tasks))
         }
     }
 

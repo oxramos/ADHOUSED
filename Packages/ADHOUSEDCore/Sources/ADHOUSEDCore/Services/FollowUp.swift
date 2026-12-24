@@ -17,6 +17,7 @@ enum FollowUp {
     ///   forth forever.
     static func start(in context: ModelContext, now: Date, sharesChange: Bool) {
         reloadWidgets()
+        reloadControls()
         guard SharedAppGroup.isMainAppProcess else { return }
         // Several changes in a row share a pass. Each of them waits for one that began after it was made.
         let reminders = Task { await ReminderCoordinator.shared.reconcileAll(in: context, now: now) }
@@ -28,6 +29,13 @@ enum FollowUp {
         #if canImport(WidgetKit)
         // Without an app around it, WidgetKit refuses to work.
         if SharedAppGroup.isAppOrExtension { WidgetCenter.shared.reloadAllTimelines() }
+        #endif
+    }
+
+    /// Controls show the next chore, the running timer and whether reminders are on.
+    static func reloadControls() {
+        #if os(iOS)
+        ControlCenter.shared.reloadAllControls()
         #endif
     }
 }

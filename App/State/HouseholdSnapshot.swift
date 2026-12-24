@@ -127,7 +127,9 @@ struct HouseholdSnapshot {
     ) -> HouseholdSnapshot {
         let activeMember = source.members.first { $0.id == preferences.activeMemberID } ?? source.members.first
         let memberID = activeMember?.id
-        let capacity = preferences.activeDailyCapacity(at: now, calendar: calendar)
+        let isShared = source.members.count > 1
+        let capacity = preferences.activeDailyCapacity(at: now, calendar: calendar)?
+            .counting(source.completions, by: isShared ? memberID : nil, of: source.tasks)
         let activeTasks = source.tasks.filter { !$0.isArchived }
 
         let pairs = activeTasks.map { task in
@@ -152,7 +154,6 @@ struct HouseholdSnapshot {
             (filter.room == nil || item.chore.room == filter.room) &&
                 (!filter.quickOnly || item.chore.isQuickLowSpoonWin)
         }
-        let isShared = source.members.count > 1
         func isMine(_ item: ChoreItem) -> Bool {
             item.isSettling || !isShared || item.chore.isActionable(forMemberID: memberID, at: now)
         }
@@ -163,8 +164,9 @@ struct HouseholdSnapshot {
         var dueToday = mineDue
         var savedForLater: [ChoreItem] = []
         if let capacity {
+            // What was just finished counts as done, so it doesn't take up room anymore.
             let plan = DayPlanner.buildTodayPlan(
-                from: mineDue.map { (task: $0.chore, snapshot: $0.freshness) },
+                from: mineDue.filter { !$0.isSettling }.map { (task: $0.chore, snapshot: $0.freshness) },
                 capacity: capacity,
                 memberID: memberID,
                 now: now

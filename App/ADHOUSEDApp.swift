@@ -33,5 +33,8 @@ struct ADHOUSEDApp: App {
                 .environment(store)
                 .modelContainer(store.container)
         }
+        .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
+            await BackgroundRefresh.run()
+        }
     }
 }

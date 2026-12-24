@@ -38,7 +38,6 @@ public struct StartChoreTimerIntent: ChoreActionIntentProtocol {
         } else {
             await timer.start(try wanted ?? IntentHome.upNext(in: context), minutes: minutes).value
         }
-        IntentHome.reloadControls()
 
         let nextUp = try NextUp.current()
         return .result(
