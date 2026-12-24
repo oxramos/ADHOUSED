@@ -8,3 +8,5 @@ xcuserdata/
 *.xccheckout
 AuthKey_*.p8
 *.p8
+build/
+xcodebuild.log

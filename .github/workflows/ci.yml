@@ -47,3 +47,12 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             | tee xcodebuild.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" xcodebuild.log
+      - name: Capture screenshots
+        run: scripts/ci/screenshots.sh build/DerivedData/Build/Products/Debug-iphonesimulator/ADHOUSED.app build/screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: build/screenshots
+          if-no-files-found: ignore
+          retention-days: 14

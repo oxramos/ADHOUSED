@@ -1,0 +1,15 @@
+# name | launch arguments | text size (optional, a simctl content_size value)
+01-onboarding          | --theme-quiet --signature-mode
+02-spotlight-quiet     | --demo-household --theme-quiet --signature-mode --quiet-off --mode-spotlight
+03-stream-quiet        | --demo-household --theme-quiet --light-mode --quiet-off --mode-stream
+04-overdue-quiet       | --demo-household --demo-overdue --theme-quiet --light-mode --quiet-off --mode-spotlight
+05-spotlight-quattro   | --demo-household --theme-quattro --dark-mode --quiet-off --mode-spotlight
+06-stream-quattro      | --demo-household --theme-quattro --dark-mode --quiet-off --mode-stream
+07-spotlight-bento     | --demo-household --theme-bento --light-mode --quiet-off --mode-spotlight
+08-spotlight-brutalist | --demo-household --theme-brutalist --light-mode --quiet-off --mode-spotlight
+09-quiet-mode          | --demo-household --theme-japandi --light-mode --quiet-on --mode-spotlight
+10-settings            | --demo-household --theme-quiet --light-mode --quiet-off --open-settings
+11-catalog             | --demo-household --theme-quiet --light-mode --quiet-off --open-catalog
+12-sharing             | --demo-household --theme-quiet --light-mode --quiet-off --open-sharing
+13-vacation            | --demo-household --theme-quiet --light-mode --quiet-off --open-vacation
+14-large-text          | --demo-household --theme-quiet --light-mode --quiet-off --mode-spotlight | accessibility-large
