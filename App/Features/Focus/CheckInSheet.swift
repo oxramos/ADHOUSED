@@ -48,7 +48,7 @@ struct CheckInSheet: View {
                 .padding(.vertical, 12)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .safeAreaBar(edge: .bottom) { actions }
+            .bottomBar { actions }
             .navigationTitle("Check in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

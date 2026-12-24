@@ -12,6 +12,7 @@ OUTPUT_DIR="${2:?output folder}"
 BUNDLE_ID="com.oxramos.adhoused"
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 SCENARIOS="$SCRIPTS/screenshot-scenarios.txt"
+EMPTY_SCREEN_BYTES=110000
 
 mkdir -p "$OUTPUT_DIR"
 
@@ -37,9 +38,15 @@ while IFS='|' read -r raw_name raw_args raw_size; do
     current_size="$size"
   fi
   xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" ${args[@]+"${args[@]}"} </dev/null
-  sleep "${SCREENSHOT_SETTLE_SECONDS:-4}"
-  xcrun simctl io "$UDID" screenshot "$OUTPUT_DIR/$name.png" </dev/null
-  echo "$(date +%T) $name"
+  picture="$OUTPUT_DIR/$name.png"
+  for _ in 1 2 3 4 5; do
+    sleep "${SCREENSHOT_SETTLE_SECONDS:-5}"
+    xcrun simctl io "$UDID" screenshot "$picture" </dev/null 2>/dev/null
+    bytes="$(stat -f %z "$picture")"
+    echo "$(date +%T) $name $bytes bytes"
+    # A smaller picture is the empty screen from before the app has drawn anything.
+    if (( bytes > EMPTY_SCREEN_BYTES )); then break; fi
+  done
 done < "$SCENARIOS"
 
 xcrun simctl ui "$UDID" content_size large

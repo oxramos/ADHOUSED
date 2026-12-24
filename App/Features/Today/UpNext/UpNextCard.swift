@@ -160,6 +160,8 @@ private struct UpNextButtons: View {
         HStack(spacing: 10) {
             doneButton
             secondButton(showsSymbol: showsSymbol, expands: false)
+                // Keeps its words on one line. "Done" takes what's left.
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 

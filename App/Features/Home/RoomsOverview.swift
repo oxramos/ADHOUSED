@@ -24,6 +24,16 @@ struct RoomsOverview: View {
         }
         .background { ThemedCanvas() }
         .revealsTitle(name)
+        .toolbar {
+            if !home.chores.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: HomeDestination.allChores) {
+                        Label("All chores", systemImage: "list.bullet")
+                    }
+                }
+            }
+            TabToolbar(home: home)
+        }
     }
 
     private var name: String {

@@ -74,7 +74,12 @@ jobs:
           retention-days: 14
       - name: Print previews of the tests' pictures
         if: always()
-        run: scripts/ci/print-previews.sh build/screenshots ui-
+        run: |
+          scripts/ci/print-previews.sh build/screenshots ui-
+          # What could be found on the screen when a test failed.
+          for list in build/screenshots/ui-failed-*.txt; do
+            if [ -f "$list" ]; then echo "SCREEN $list"; cut -c1-300 "$list" | head -400; fi
+          done
       - name: Test the core package
         if: always()
         run: swift test --package-path Packages/ADHOUSEDCore

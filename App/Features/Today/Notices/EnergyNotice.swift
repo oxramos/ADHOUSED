@@ -23,8 +23,9 @@ struct EnergyNotice: View {
                     .buttonStyle(.ad(.secondary, size: .small))
                     .accessibilityLabel("\(energy.title) energy")
                 }
-                Button("Set minutes too") { session.present(.checkIn) }
+                Button("More") { session.present(.checkIn) }
                     .buttonStyle(.ad(.quiet, size: .small))
+                    .accessibilityLabel("Set energy and minutes")
             }
         }
     }

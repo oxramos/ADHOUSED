@@ -40,7 +40,7 @@ struct OnboardingPage<Content: View>: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background { ThemedCanvas() }
-        .safeAreaBar(edge: .bottom, spacing: 0) {
+        .bottomBar {
             VStack(spacing: 4) {
                 if !isLarge { statusLine.padding(.bottom, 4) }
                 Button(main.title, action: main.perform)
@@ -52,8 +52,6 @@ struct OnboardingPage<Content: View>: View {
             .padding(.top, 10)
             .padding(.bottom, 6)
         }
-        // The bar has plain text in it, which a soft edge would leave on top of whatever scrolls by.
-        .scrollEdgeEffectStyle(.hard, for: .bottom)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

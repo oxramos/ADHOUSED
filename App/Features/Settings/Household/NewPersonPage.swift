@@ -23,7 +23,7 @@ struct NewPersonPage: View {
                 SettingsNote("After this you can give them chores. To see the same list on their iPhone, share this home with them.")
             }
         }
-        .safeAreaBar(edge: .bottom) {
+        .bottomBar {
             Button(person.trimmedName.isEmpty ? "Add someone" : "Add \(person.trimmedName)", action: add)
                 .buttonStyle(.ad(.primary, size: .large, expands: true))
                 .disabled(person.trimmedName.isEmpty)

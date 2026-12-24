@@ -47,3 +47,6 @@
 46-islands             | --demo-household --theme-quiet --light-mode --gallery-islands
 47-timer-without-steps | --demo-household --theme-quiet --light-mode --open-timer --chore=shower --step-writer
 48-chore-without-steps | --demo-household --theme-kanagawa --dark-mode --open-chore --chore=shower --step-writer
+49-large-text-breaks   | --demo-household --theme-quiet --light-mode --open-breaks | accessibility-extra-extra-extra-large
+50-large-text-editor   | --demo-household --theme-quiet --light-mode --open-editor | accessibility-extra-extra-extra-large
+51-large-text-wins     | --demo-household --theme-quiet --light-mode --tab-wins | accessibility-extra-extra-extra-large

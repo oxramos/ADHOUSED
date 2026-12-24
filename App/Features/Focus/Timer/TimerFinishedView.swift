@@ -34,7 +34,7 @@ struct TimerFinishedView: View {
         .defaultScrollAnchor(.center, for: .alignment)
         // Above the buttons, so they don't move when the offer goes away.
         .undoToast()
-        .safeAreaBar(edge: .bottom) { actions }
+        .bottomBar { actions }
         .task { await focusSummary() }
         .onScrollPhaseChange { _, _ in scrollCount += 1 }
         .task(id: scrollCount) { await closeWhenLeftAlone() }

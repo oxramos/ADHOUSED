@@ -14,9 +14,7 @@ struct TimerLiveActivity: Widget {
             LiveActivitySettings.refresh()
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { context.island(.leading) }
-                DynamicIslandExpandedRegion(.trailing) {
-                    context.island(.trailing).dynamicIsland(verticalPlacement: .belowIfTooWide)
-                }
+                DynamicIslandExpandedRegion(.trailing) { context.island(.trailing) }
                 DynamicIslandExpandedRegion(.center) { context.island(.center) }
                 DynamicIslandExpandedRegion(.bottom) { context.island(.bottom) }
             } compactLeading: {

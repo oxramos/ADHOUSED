@@ -26,6 +26,8 @@ struct WrappingField: View {
 
     var body: some View {
         TextField(title, text: $text, prompt: Text(prompt), axis: .vertical)
+            // Otherwise VoiceOver may read the example instead of the name of the field.
+            .accessibilityLabel(title)
             .onSubmit(onReturn)
             // A field that can wrap takes Return as a new line.
             .onChange(of: text) { _, newText in

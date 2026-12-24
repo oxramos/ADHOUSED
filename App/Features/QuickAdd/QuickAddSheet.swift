@@ -38,7 +38,7 @@ struct QuickAddSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { heights.navigationBar = $0 }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaBar(edge: .bottom, spacing: 0) {
+            .bottomBar {
                 QuickAddBar(entry: entry, onUse: use, onAdd: addTyped)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.bottomBar = $0 }
             }

@@ -1,6 +1,11 @@
 import XCTest
 
-/// Runs the checks of the Accessibility Inspector on every screen: contrast, labels, target sizes and clipped text.
+/// Runs checks of the Accessibility Inspector on every screen: whether everything has a name that says what it is, and
+/// is large enough to tap.
+///
+/// Its other checks report what isn't wrong here. They measure contrast through glass bars and the dimmed screen behind
+/// a sheet, and take text that moved out of a sheet as it grew for text that didn't grow. `ThemeLegibilityTests` checks
+/// the contrast of every theme, and the build server takes pictures at the largest text sizes.
 final class AccessibilityTests: AppTestCase {
     override func setUp() async throws {
         // One look at a screen lists everything that's wrong with it.
@@ -27,7 +32,7 @@ final class AccessibilityTests: AppTestCase {
         launch(arguments)
         // Time for a sheet to slide in and for numbers to count up.
         RunLoop.current.run(until: .now.addingTimeInterval(2))
-        try app.performAccessibilityAudit { issue in
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .trait]) { issue in
             let subject = issue.element.map { "\($0.elementType.rawValue) \"\($0.label)\" at \($0.frame)" } ?? "the screen"
             XCTFail("\(issue.compactDescription): \(subject)", file: file, line: line)
             return true

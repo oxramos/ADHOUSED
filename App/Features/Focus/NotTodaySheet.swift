@@ -11,7 +11,7 @@ struct NotTodaySheet: View {
     @State private var isMakingEasier = false
     @State private var detent = Self.partialHeight
 
-    private static let partialHeight = PresentationDetent.fraction(0.7)
+    private static let partialHeight = PresentationDetent.fraction(0.8)
 
     var body: some View {
         NavigationStack {

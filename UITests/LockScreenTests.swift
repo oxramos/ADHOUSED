@@ -15,8 +15,11 @@ final class LockScreenTests: AppTestCase {
         try takePicture(named: "ui-island-timer-open")
 
         lockAndWake()
-        XCTAssertTrue(system.buttons["Done"].waitForExistence(timeout: 10), "The timer isn't on the Lock Screen")
         try takePicture(named: "ui-lock-screen-timer")
+        XCTAssertTrue(
+            button("Pause the timer for").waitForExistence(timeout: 10),
+            "The timer isn't on the Lock Screen"
+        )
     }
 
     func testFinishingAChoreFromTheLockScreen() throws {
@@ -24,16 +27,21 @@ final class LockScreenTests: AppTestCase {
         _ = try waitForChoreUpNext()
 
         lockAndWake()
-        let done = system.buttons["Done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 10), "Today isn't on the Lock Screen")
         try takePicture(named: "ui-lock-screen-today")
+        let done = button("Mark ")
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "Today isn't on the Lock Screen")
 
         done.tap()
-        XCTAssertTrue(system.buttons["Undo"].firstMatch.waitForExistence(timeout: 10), "Nothing was finished")
+        XCTAssertTrue(button("Undo ").waitForExistence(timeout: 10), "Nothing was finished")
         try takePicture(named: "ui-lock-screen-today-done")
     }
 
     // MARK: - The iPhone itself
+
+    /// The buttons of a Live Activity say which chore they're for, such as "Mark Take out the trash done".
+    private func button(_ beginning: String) -> XCUIElement {
+        system.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", beginning)).firstMatch
+    }
 
     /// Locks the iPhone and lights up its screen again, without unlocking it.
     private func lockAndWake() {

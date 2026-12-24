@@ -72,6 +72,10 @@ private struct ExpandedCountdown: View {
         LiveActivityCountdown(face: face)
             .themeFont(.title, in: theme)
             .foregroundStyle(theme.primaryInk)
+            // The island would rather shrink the time than make room for it.
+            .fixedSize()
+            // Level with the ring on the other side.
+            .frame(height: 44)
     }
 }
 

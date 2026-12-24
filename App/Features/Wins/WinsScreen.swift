@@ -20,6 +20,7 @@ struct WinsScreen: View {
             .themedList()
             .animation(.snappy, value: home.completions.count)
             .revealsTitle("Wins")
+            .toolbar { TabToolbar(home: home) }
         }
         // Reads everything that was ever done, so only while this tab is open and only when there's something new.
         .task(id: HistoryVersion(home)) {

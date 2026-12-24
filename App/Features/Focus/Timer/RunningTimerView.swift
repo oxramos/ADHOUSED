@@ -40,7 +40,7 @@ struct RunningTimerView<StepHelp: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .defaultScrollAnchor(.center, for: .alignment)
-        .safeAreaBar(edge: .bottom) {
+        .bottomBar {
             TimerControls(
                 isPaused: timer.isPaused,
                 isTimeUp: isTimeUp,
@@ -170,10 +170,11 @@ private struct TimerChore<StepHelp: View>: View {
             )
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
+            // Above the steps, because what's below them may be out of sight.
+            stepHelp
             if !timer.steps.isEmpty {
                 TimerStepList(timer: timer, onToggle: onToggleStep)
             }
-            stepHelp
         }
         .padding(.top, 8)
     }

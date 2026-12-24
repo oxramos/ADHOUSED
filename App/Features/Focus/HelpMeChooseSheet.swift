@@ -35,7 +35,7 @@ struct HelpMeChooseSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .undoToast()
-            .safeAreaBar(edge: .bottom) { actions }
+            .bottomBar { actions }
             .navigationTitle("Help me choose")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -33,11 +33,9 @@ struct CatalogSheet: View {
             list(standings)
                 // Inside the bar's area, so the toast never covers the add button.
                 .undoToast()
-                .safeAreaBar(edge: .bottom, spacing: 0) {
+                .bottomBar {
                     if !picked.isEmpty { addBar(for: picked) }
                 }
-                // The bar has plain text in it, which a soft edge would leave on top of whatever scrolls by.
-                .scrollEdgeEffectStyle(.hard, for: .bottom)
                 .navigationTitle("Catalog")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
