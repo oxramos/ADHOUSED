@@ -1,5 +1,6 @@
 import ADHOUSEDCore
 import CloudKit
+import SwiftData
 import UIKit
 import UserNotifications
 
@@ -13,6 +14,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Set before launch finishes, so the tap that opened the app is delivered too.
         UNUserNotificationCenter.current().delegate = notificationHandler
         NagBudgetScheduler.shared.registerInteractiveCategories()
+        Task { await NagBudgetScheduler.shared.renewAuthorization() }
         application.registerForRemoteNotifications()
         return true
     }
@@ -27,16 +29,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return configuration
     }
 
-    /// CloudKit announces that someone in the household changed something.
+    /// CloudKit announces that someone in the home changed something. The system may suspend the app again as soon as
+    /// this returns, so it waits until reminders and the Lock Screen know about the change.
     func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
         guard CKNotification(fromRemoteNotificationDictionary: userInfo) != nil else { return .noData }
-        let context = SharedAppGroup.sharedModelContainer.mainContext
         do {
+            let context = try IntentHome.open()
             try await HouseholdCloudSyncService.shared.syncWithCloud(in: context)
+            FocusTimerController.shared.reconcile(in: context)
             await ReminderCoordinator.shared.reconcileAll(in: context)
+            await IntentHome.finishFollowUp()
             return .newData
         } catch {
             return .failed
@@ -62,11 +67,20 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         accept(cloudKitShareMetadata)
     }
 
+    /// Joins the home that someone was invited to.
     private func accept(_ metadata: CKShare.Metadata) {
-        Task { @MainActor in
-            let context = SharedAppGroup.sharedModelContainer.mainContext
-            try? await HouseholdCloudSyncService.shared.acceptShareInvitation(metadata: metadata, in: context)
-            await ReminderCoordinator.shared.reconcileAll(in: context)
+        Task {
+            // Without a readable database the app is busy explaining that, and the invitation can be opened again
+            // later.
+            guard let context = try? IntentHome.open() else { return }
+            do {
+                try await HouseholdCloudSyncService.shared.acceptShareInvitation(metadata: metadata, in: context)
+                await ReminderCoordinator.shared.reconcileAll(in: context)
+            } catch is CancellationError {
+                // Something newer took its place, like another invitation.
+            } catch {
+                AppSession.shared.saveFailure = error.localizedDescription
+            }
         }
     }
 }
