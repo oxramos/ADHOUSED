@@ -56,3 +56,7 @@ jobs:
           path: build/screenshots
           if-no-files-found: ignore
           retention-days: 14
+      # Lets reviewers who can read logs but not artifacts rebuild the pictures.
+      - name: Print screenshot previews
+        if: always()
+        run: scripts/ci/print-previews.sh build/screenshots
