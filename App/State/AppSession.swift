@@ -1,6 +1,7 @@
 import ADHOUSEDCore
 import SwiftData
 import SwiftUI
+import UIKit
 
 enum AppTab: Hashable {
     case today, home, wins
@@ -104,7 +105,10 @@ final class AppSession {
 
     private(set) var undoOffer: UndoOffer?
     @ObservationIgnored private var undoExpiry: Task<Void, Never>?
-    private static let undoSeconds: TimeInterval = 7
+    /// Getting to the button takes longer when it's found by ear or by scanning.
+    private static var undoSeconds: TimeInterval {
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning ? 30 : 7
+    }
 
     private var preferences: ADHOUSEDPreferences { .shared }
     private var timer: FocusTimerController { .shared }

@@ -93,13 +93,20 @@ struct AppRoot: View {
 private struct HouseholdView: View {
     @Environment(AppSession.self) private var session
     @Environment(ADHOUSEDPreferences.self) private var preferences
-    @Query private var households: [Household]
+    @Query(sort: \Household.createdAt) private var households: [Household]
     @Query(sort: \HouseholdMember.sortOrder) private var members: [HouseholdMember]
     @Query private var tasks: [ChoreTask]
     @Query(sort: \CompletionRecord.completedAt, order: .reverse) private var completions: [CompletionRecord]
     @Query(sort: \DeferralEvent.deferredAt, order: .reverse) private var deferrals: [DeferralEvent]
 
     var body: some View {
+        content
+            // During onboarding too, so that nothing is left in Spotlight after starting over.
+            .modifier(SystemKnowsChores(chores: tasks))
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if !preferences.hasCompletedOnboarding && tasks.isEmpty {
             OnboardingFlow()
         } else {
@@ -123,7 +130,6 @@ private struct HouseholdView: View {
                 )
             }
             .onAppear(perform: chooseActiveMember)
-            .modifier(SystemKnowsChores(chores: tasks))
         }
     }
 

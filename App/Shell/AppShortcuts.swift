@@ -157,7 +157,7 @@ struct AddChoreIntent: ChoreActionIntentProtocol, UndoableIntent {
     private func understand(in context: ModelContext) throws -> (home: HouseholdSnapshot, entry: QuickAddEntry) {
         let home = HouseholdSnapshot.build(
             from: .init(
-                households: try context.fetch(FetchDescriptor<Household>()),
+                households: try context.fetch(FetchDescriptor<Household>(sortBy: [SortDescriptor(\.createdAt)])),
                 members: try context.fetch(FetchDescriptor<HouseholdMember>(sortBy: [SortDescriptor(\.sortOrder)])),
                 tasks: try context.fetch(FetchDescriptor<ChoreTask>()),
                 completions: [],
