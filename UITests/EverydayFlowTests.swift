@@ -39,7 +39,7 @@ final class EverydayFlowTests: AppTestCase {
     /// The field is ready for the next chore after each one, so several can go in without touching the screen.
     func testAddingChoresInOneGo() {
         launch()
-        app.tabBars.buttons["Add"].tap()
+        tap("Add")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "The keyboard isn't up")
 
         app.typeText("Descale the kettle every 2 weeks 10 min")
