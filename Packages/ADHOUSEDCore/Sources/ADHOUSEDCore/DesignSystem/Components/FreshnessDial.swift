@@ -82,36 +82,46 @@ public struct ChoreGlyph: View {
         self.styleOverride = styleOverride
     }
 
-    private var omarchyKey: String? {
-        if iconSymbol.hasPrefix("omarchy:") {
-            return String(iconSymbol.dropFirst("omarchy:".count))
-        }
-        let preference = styleOverride ?? ADHOUSEDPreferences.shared.iconStylePreference
-        let prefersOmarchy = preference == .omarchyPixelHUD || (preference == .autoTheme && theme.isTerminalHUD)
-        return prefersOmarchy ? ChoreIconCatalog.mappedOmarchyGlyphKey(for: iconSymbol) : nil
-    }
-
     public var body: some View {
+        let style = IconStylePreference.current(in: theme, override: styleOverride)
         Group {
             if iconSymbol.hasPrefix("emoji:") {
                 Text(String(iconSymbol.dropFirst("emoji:".count)))
                     .font(.system(size: size * 0.95))
-            } else if let omarchyKey {
+            } else if let glyphKey = glyphKey(in: style) {
                 StylizedVectorGlyphView(
-                    glyphKey: omarchyKey,
+                    glyphKey: glyphKey,
                     primaryColor: color,
                     secondaryColor: color.opacity(0.7),
                     glyphSize: size * 1.12
                 )
             } else {
-                Image(systemName: iconSymbol)
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.system(size: size * 0.9, weight: .semibold))
+                Image(systemName: style == .minimalOutline ? outlinedSymbol : iconSymbol)
+                    .symbolRenderingMode(style == .minimalOutline || style == .boldBadge ? .monochrome : .hierarchical)
+                    .font(.system(size: size * 0.9, weight: weight(in: style)))
                     .foregroundStyle(color)
             }
         }
         .frame(width: size * 1.15, height: size * 1.15)
         .accessibilityHidden(true)
+    }
+
+    private func glyphKey(in style: IconStylePreference) -> String? {
+        guard style == .omarchyPixelHUD || iconSymbol.hasPrefix("omarchy:") else { return nil }
+        return ChoreIconCatalog.mappedOmarchyGlyphKey(for: iconSymbol)
+    }
+
+    /// Chores store the filled symbols. Each has an outline with the same name.
+    private var outlinedSymbol: String {
+        iconSymbol.hasSuffix(".fill") ? String(iconSymbol.dropLast(".fill".count)) : iconSymbol
+    }
+
+    private func weight(in style: IconStylePreference) -> Font.Weight {
+        switch style {
+        case .minimalOutline: .medium
+        case .boldBadge: .bold
+        case .autoTheme, .omarchyPixelHUD, .softMedallion: .semibold
+        }
     }
 }
 

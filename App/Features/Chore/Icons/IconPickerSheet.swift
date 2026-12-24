@@ -11,7 +11,6 @@ struct IconPickerSheet: View {
     @AppStorage("recentChoreIcons") private var recent = RecentIcons()
     @Environment(\.adhousedTheme) private var theme
     @Environment(\.dismiss) private var dismiss
-    @Environment(ADHOUSEDPreferences.self) private var preferences
 
     /// - Parameters:
     ///   - selection: The icon the chore has now.
@@ -85,11 +84,7 @@ struct IconPickerSheet: View {
 
     /// Decided the same way the icon itself decides it.
     private var usesOmarchyGlyphs: Bool {
-        switch preferences.iconStylePreference {
-        case .omarchyPixelHUD: true
-        case .autoTheme: theme.isTerminalHUD
-        default: false
-        }
+        IconStylePreference.current(in: theme) == .omarchyPixelHUD
     }
 
     private func pick(_ id: String) {

@@ -200,7 +200,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
         tokens.deriveLegibleInks()
         tokens.deriveRoomPalette()
 
-        resolvedTokens.withLock { cache in
+        resolvedTokens.withLock { [tokens] cache in
             // The theme editor resolves a new palette for every drag of a color well.
             if cache.count > 96 { cache.removeAll() }
             cache[key] = tokens

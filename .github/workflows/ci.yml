@@ -37,7 +37,8 @@ jobs:
       - uses: actions/checkout@v5
       # The simulator takes minutes to boot, so it starts while the app builds.
       - name: Start the simulator
-        run: scripts/ci/simulator.sh
+        id: simulator
+        run: echo "udid=$(scripts/ci/simulator.sh)" >> "$GITHUB_OUTPUT"
       - name: Build for the simulator
         run: |
           set -o pipefail
@@ -45,11 +46,12 @@ jobs:
             -project ADHOUSED.xcodeproj \
             -scheme ADHOUSED \
             -configuration Debug \
-            -destination "generic/platform=iOS Simulator" \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath build/DerivedData \
             -IDEBuildingContinueBuildingAfterErrors=YES \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
-            | tee xcodebuild.log | grep -E "error:|warning:|BUILD" | sort -u || true
+            | tee xcodebuild.log \
+            | grep --line-buffered -E "error:|warning:|BUILD" | awk '!seen[$0]++ { print; fflush() }' || true
           grep -q "BUILD SUCCEEDED" xcodebuild.log
       - name: Capture screenshots
         run: scripts/ci/screenshots.sh build/DerivedData/Build/Products/Debug-iphonesimulator/ADHOUSED.app build/screenshots

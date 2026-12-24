@@ -24,7 +24,7 @@ struct IconShelf {
             let icons = ChoreIconCatalog.choices(for: pack).filter { icon in
                 shown.insert(Self.look(of: icon.id, usesOmarchyGlyphs: usesOmarchyGlyphs)).inserted
             }
-            return icons.isEmpty ? nil : Group(title: pack.plainTitle, icons: icons)
+            return icons.isEmpty ? nil : Group(title: pack.title, icons: icons)
         }
     }
 
@@ -39,9 +39,9 @@ struct IconShelf {
         return Array(eachLookOnce(icons).prefix(limit))
     }
 
-    /// Icons with the words in their name, and icons of catalog chores with the words in theirs.
+    /// Icons that show it or have to do with it, and icons of catalog chores with the words in their name.
     func matches(for query: String) -> [ChoreIconChoice] {
-        let named = groups.flatMap(\.icons).filter { $0.label.localizedStandardContains(query) }
+        let named = groups.flatMap(\.icons).filter { $0.matches(query) }
         let used = StarterCatalog.allTemplates.filter { $0.title.localizedStandardContains(query) }
         return eachLookOnce(named + used.map(Self.icon(of:)))
     }
@@ -75,17 +75,5 @@ struct IconShelf {
     /// The catalog's own name for an icon is best. Anything else is named after what it was found with.
     private static func icon(_ id: String, label: String) -> ChoreIconChoice {
         ChoreIconCatalog.allChoices.first { $0.id == id } ?? ChoreIconChoice(id: id, label: label, pack: .homeAndRooms)
-    }
-}
-
-private extension ChoreIconPack {
-    var plainTitle: String {
-        switch self {
-        case .homeAndRooms: "Home and cleaning"
-        case .petsPlantsOutdoor: "Pets, plants and outdoors"
-        case .techLifeSelfCare: "Life and self-care"
-        case .omarchyPixel: "Omarchy"
-        case .expressiveEmoji: "Emoji"
-        }
     }
 }

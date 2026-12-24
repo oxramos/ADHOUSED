@@ -34,4 +34,14 @@ struct ChoreIconTests {
             #expect(ChoreIconCatalog.mappedOmarchyGlyphKey(for: room.symbolName) != nil, "\(room.title)")
         }
     }
+
+    @Test("Icons are found by what they show and by what they're for", arguments: [
+        ("sofa", "sofa.fill"),
+        ("laundry", "washer.fill"),
+        ("Groceries", "cart.fill"),
+        ("litter", "tray.full.fill")
+    ])
+    func search(query: String, icon: String) {
+        #expect(ChoreIconCatalog.allChoices.filter { $0.matches(query) }.map(\.id).contains(icon))
+    }
 }

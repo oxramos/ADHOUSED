@@ -91,6 +91,8 @@ extension HouseholdCloudSyncService {
         accept: @escaping @MainActor (any HomeCloud) async throws -> Void
     ) async throws {
         guard let cloud else { throw note(CloudSyncError.unavailable(.notInThisBuild), in: context) }
+        // Whoever opens an invitation again shouldn't see why the last try failed while this one is running.
+        lastSyncErrorMessage = nil
         cancelSyncs()
         try await queue.add { [self] in
             do {
