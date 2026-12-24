@@ -26,7 +26,7 @@ struct ADHOUSEDApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AppRoot()
+            root
                 .environment(session)
                 .environment(preferences)
                 .environment(timer)
@@ -36,5 +36,18 @@ struct ADHOUSEDApp: App {
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
             await BackgroundRefresh.run()
         }
+    }
+
+    @ViewBuilder
+    private var root: some View {
+        #if DEBUG
+        if let page = DemoLaunch.galleryPage {
+            GlanceGallery(page)
+        } else {
+            AppRoot()
+        }
+        #else
+        AppRoot()
+        #endif
     }
 }

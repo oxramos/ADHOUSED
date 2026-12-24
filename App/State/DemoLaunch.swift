@@ -63,6 +63,11 @@ enum DemoLaunch {
         }
     }
 
+    /// The page of the gallery to show instead of the app, such as `--gallery-widgets`.
+    static let galleryPage: GlanceGallery.Page? = GlanceGallery.Page.allCases.first {
+        ProcessInfo.processInfo.arguments.contains("--gallery-\($0.rawValue)")
+    }
+
     private static let themes: [String: ThemePreset] = [
         "--theme-quiet": .quietSanctuary,
         "--theme-japandi": .japandiMoss,

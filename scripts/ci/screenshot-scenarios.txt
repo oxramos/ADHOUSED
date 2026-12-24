@@ -38,3 +38,10 @@
 37-large-text-chore    | --demo-household --theme-quiet --light-mode --open-chore | accessibility-extra-extra-extra-large
 38-large-text-timer    | --demo-household --theme-quiet --light-mode --open-timer | accessibility-extra-extra-extra-large
 39-large-text-home     | --demo-household --theme-quiet --light-mode --tab-home | accessibility-extra-extra-extra-large
+40-widgets-quiet       | --demo-household --theme-quiet --light-mode --gallery-widgets
+41-widgets-quattro     | --demo-household --theme-quattro --dark-mode --gallery-widgets
+42-widgets-large       | --demo-household --theme-quiet --light-mode --gallery-large-widgets
+43-widgets-tinted      | --demo-household --theme-quiet --dark-mode --gallery-tinted-widgets
+44-activities-quiet    | --demo-household --theme-quiet --light-mode --gallery-activities
+45-activities-gruvbox  | --demo-household --theme-gruvbox --dark-mode --gallery-activities
+46-islands             | --demo-household --theme-quiet --light-mode --gallery-islands
