@@ -241,7 +241,7 @@ public enum ChoreIconCatalog {
     }
 }
 
-// MARK: - Sleek Modern Stylized Vector & Duotone Glyph Renderer (24×24 Bezier Space)
+// MARK: - Omarchy vector glyphs (24×24 Bezier space)
 
 public struct StylizedVectorGlyphView: View {
     public let glyphKey: String
@@ -808,29 +808,9 @@ public struct StylizedVectorGlyphView: View {
     }
 }
 
-/// Backward-compatible wrapper so any existing call sites seamlessly render sleek vector glyphs instead of 8-bit pixels.
-public struct OmarchyPixelGlyphView: View {
-    public let glyphKey: String
-    public let color: Color
-    public var pixelSize: CGFloat
+// MARK: - Icon badge
 
-    public init(glyphKey: String, color: Color, pixelSize: CGFloat = 2.0) {
-        self.glyphKey = glyphKey
-        self.color = color
-        self.pixelSize = pixelSize
-    }
-
-    public var body: some View {
-        StylizedVectorGlyphView(
-            glyphKey: glyphKey,
-            primaryColor: color,
-            glyphSize: pixelSize * 11.2
-        )
-    }
-}
-
-// MARK: - Unified Theme-Aware Chore & Room Icon Container
-
+/// A chore or room icon on a tinted tile, for places that show no freshness (pickers, headers, the catalog).
 public struct ChoreIconBadgeView: View {
     @Environment(\.adhousedTheme) private var theme
     public let iconSymbol: String
@@ -850,201 +830,39 @@ public struct ChoreIconBadgeView: View {
         self.styleOverride = styleOverride
     }
 
-    private var effectiveStyle: IconStylePreference {
-        let pref = styleOverride ?? ADHOUSEDPreferences.shared.iconStylePreference
-        if pref != .autoTheme {
-            return pref
-        }
-        if theme.isTerminalHUD {
-            return .omarchyPixelHUD
-        }
-        if theme.preset.isQuietMinimalFamily {
-            return .minimalOutline
-        }
-        if theme.usesHardOffsetShadow {
-            return .boldBadge
-        }
+    private var style: IconStylePreference {
+        let preference = styleOverride ?? ADHOUSEDPreferences.shared.iconStylePreference
+        if preference != .autoTheme { return preference }
+        if theme.isTerminalHUD { return .omarchyPixelHUD }
+        if theme.preset.isQuietMinimalFamily { return .minimalOutline }
+        if theme.usesHardOffsetShadow { return .boldBadge }
         return .softMedallion
     }
 
     public var body: some View {
-        let style = effectiveStyle
-        let radius: CGFloat = {
-            switch style {
-            case .omarchyPixelHUD: return max(6, size * 0.22)
-            case .minimalOutline: return size * 0.26
-            case .softMedallion: return size * 0.30
-            case .boldBadge: return size * 0.25
-            case .autoTheme: return size * 0.27
-            }
-        }()
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let style = style
+        let isFilled = style == .boldBadge
+        let cornerRatio = style == .omarchyPixelHUD ? 0.22 : 0.3
+        let shape = RoundedRectangle(cornerRadius: size * cornerRatio, style: .continuous)
 
         ZStack {
+            shape.fill(isFilled ? tint : tint.opacity(theme.isDark ? 0.18 : 0.12))
             switch style {
-            case .omarchyPixelHUD:
-                // Anodized dark/tonal glass tile + 45deg dual-gradient precision rim + subtle ambient glow
-                shape
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                theme.cardElevatedSurface,
-                                theme.canvasSecondary.opacity(theme.isDark ? 0.96 : 0.85)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay {
-                        shape
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        tint.opacity(theme.isDark ? 0.22 : 0.14),
-                                        Color.clear
-                                    ],
-                                    center: .topLeading,
-                                    startRadius: 1,
-                                    endRadius: size * 0.85
-                                )
-                            )
-                    }
-                    .overlay {
-                        shape
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        tint.opacity(0.75),
-                                        theme.accentSecondary.opacity(0.42)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.15
-                            )
-                    }
-
-            case .minimalOutline:
-                shape
-                    .fill(tint.opacity(theme.isDark ? 0.10 : 0.07))
-                    .overlay {
-                        shape
-                            .strokeBorder(tint.opacity(0.28), lineWidth: 1.0)
-                    }
-
+            case .omarchyPixelHUD, .minimalOutline:
+                shape.strokeBorder(tint.opacity(0.45), lineWidth: 1)
             case .boldBadge:
-                shape
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                tint,
-                                tint.opacity(0.84)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay {
-                        shape
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.22), Color.clear],
-                                    startPoint: .top,
-                                    endPoint: .center
-                                )
-                            )
-                    }
-                    .overlay {
-                        shape
-                            .strokeBorder(theme.borderInk, lineWidth: theme.usesHardOffsetShadow ? 1.6 : 1.0)
-                    }
-
+                shape.strokeBorder(theme.borderInk, lineWidth: theme.usesHardOffsetShadow ? 1.6 : 0)
             case .softMedallion, .autoTheme:
-                // Duotone layered glass medallion
-                shape
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                tint.opacity(theme.isDark ? 0.24 : 0.17),
-                                tint.opacity(theme.isDark ? 0.10 : 0.06)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay {
-                        shape
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(theme.isDark ? 0.16 : 0.65),
-                                        tint.opacity(0.22)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 0.95
-                            )
-                    }
+                EmptyView()
             }
-
-            glyphContent(for: style)
+            ChoreGlyph(
+                iconSymbol: iconSymbol,
+                color: isFilled ? Color.idealForeground(on: tint) : tint,
+                size: size * 0.48,
+                styleOverride: styleOverride
+            )
         }
         .frame(width: size, height: size)
-        .shadow(
-            color: style == .omarchyPixelHUD && theme.isDark
-                ? tint.opacity(0.14)
-                : Color.clear,
-            radius: 4,
-            x: 0,
-            y: 1.5
-        )
-    }
-
-    @ViewBuilder
-    private func glyphContent(for style: IconStylePreference) -> some View {
-        let boldFg = Color.idealForeground(on: tint)
-        let fgColor: Color = (style == .boldBadge) ? boldFg : tint
-        let secColor: Color = (style == .boldBadge) ? boldFg.opacity(0.85) : theme.accentSecondary
-
-        if iconSymbol.hasPrefix("emoji:") {
-            let emoji = String(iconSymbol.dropFirst("emoji:".count))
-            Text(emoji)
-                .font(.system(size: size * 0.48))
-        } else if iconSymbol.hasPrefix("omarchy:") {
-            let key = String(iconSymbol.dropFirst("omarchy:".count))
-            StylizedVectorGlyphView(
-                glyphKey: key,
-                primaryColor: fgColor,
-                secondaryColor: secColor,
-                glyphSize: size * 0.56
-            )
-        } else if style == .omarchyPixelHUD,
-                  let mappedKey = ChoreIconCatalog.mappedOmarchyGlyphKey(for: iconSymbol) {
-            StylizedVectorGlyphView(
-                glyphKey: mappedKey,
-                primaryColor: fgColor,
-                secondaryColor: secColor,
-                glyphSize: size * 0.56
-            )
-        } else {
-            Image(systemName: iconSymbol)
-                .symbolRenderingMode(.hierarchical)
-                .font(.system(
-                    size: size * 0.44,
-                    weight: style == .minimalOutline ? .medium : .semibold
-                ))
-                .foregroundStyle(
-                    style == .boldBadge
-                        ? AnyShapeStyle(boldFg)
-                        : AnyShapeStyle(
-                            LinearGradient(
-                                colors: [fgColor, fgColor.opacity(0.82)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                )
-        }
+        .accessibilityHidden(true)
     }
 }

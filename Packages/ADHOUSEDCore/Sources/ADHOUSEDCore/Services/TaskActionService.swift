@@ -41,7 +41,8 @@ public enum TaskActionService {
             previousClaimedExpiresAt: task.claimedExpiresAt,
             previousDeferralCount: task.deferralCount,
             previousFreshnessAnchorDate: task.freshnessAnchorDate,
-            sprintSecondsElapsed: sprintSecondsElapsed
+            // Finishing a chore anywhere also ends its running timer and keeps the time spent.
+            sprintSecondsElapsed: sprintSecondsElapsed ?? FocusTimerController.shared.finish(choreID: task.id, now: now)
         )
         context.insert(record)
 
@@ -105,7 +106,7 @@ public enum TaskActionService {
             previousClaimedExpiresAt: task.claimedExpiresAt,
             previousDeferralCount: task.deferralCount,
             previousFreshnessAnchorDate: task.freshnessAnchorDate,
-            sprintSecondsElapsed: sprintSecondsElapsed,
+            sprintSecondsElapsed: sprintSecondsElapsed ?? FocusTimerController.shared.finish(choreID: task.id, now: now),
             isPartial: true
         )
         context.insert(record)
@@ -172,6 +173,24 @@ public enum TaskActionService {
         }
 
         guard let record else { return false }
+
+        let recordedAt = record.completedAt
+        var laterCompletions = FetchDescriptor<CompletionRecord>(
+            predicate: #Predicate { $0.taskID == taskID && $0.completedAt > recordedAt },
+            sortBy: [SortDescriptor(\.completedAt)]
+        )
+        laterCompletions.fetchLimit = 1
+        if let next = try context.fetch(laterCompletions).first {
+            // The chore's current state comes from a later completion, so only this entry leaves the history.
+            next.previousLastCompletedAt = record.previousLastCompletedAt
+            next.previousLastCompletedByMemberID = record.previousLastCompletedByMemberID
+            task.totalCompletionsCount = max(0, task.totalCompletionsCount - 1)
+            task.updatedAt = now
+            context.delete(record)
+            try context.save()
+            awaitableReconcileAndReloadWidgets(in: context, now: now)
+            return true
+        }
 
         task.lastCompletedAt = record.previousLastCompletedAt
         task.lastCompletedByMemberID = record.previousLastCompletedByMemberID
@@ -645,6 +664,70 @@ public enum TaskActionService {
         awaitableReconcileAndReloadWidgets(in: context, now: now)
     }
 
+    /// The parts of a chore that postponing, pausing, skipping or claiming changes, kept so the change can be taken back.
+    public struct ScheduleSnapshot: Sendable {
+        public let choreID: UUID
+        let takenAt: Date
+        let deferredUntilDate: Date?
+        let pausedUntil: Date?
+        let freshnessAnchorDate: Date?
+        let deferralCount: Int
+        let claimedByMemberID: UUID?
+        let claimedExpiresAt: Date?
+
+        public init(of chore: ChoreTask, takenAt: Date = .now) {
+            choreID = chore.id
+            self.takenAt = takenAt
+            deferredUntilDate = chore.deferredUntilDate
+            pausedUntil = chore.pausedUntil
+            freshnessAnchorDate = chore.freshnessAnchorDate
+            deferralCount = chore.deferralCount
+            claimedByMemberID = chore.claimedByMemberID
+            claimedExpiresAt = chore.claimedExpiresAt
+        }
+    }
+
+    /// Takes back a postponement, pause, skip or claim, including the history entry it left.
+    public static func restoreSchedule(
+        _ snapshot: ScheduleSnapshot,
+        in context: ModelContext,
+        now: Date = .now
+    ) throws {
+        let choreID = snapshot.choreID
+        let takenAt = snapshot.takenAt
+        let match = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == choreID })
+        guard let chore = try context.fetch(match).first else { return }
+        chore.deferredUntilDate = snapshot.deferredUntilDate
+        chore.pausedUntil = snapshot.pausedUntil
+        chore.freshnessAnchorDate = snapshot.freshnessAnchorDate
+        chore.deferralCount = snapshot.deferralCount
+        chore.claimedByMemberID = snapshot.claimedByMemberID
+        chore.claimedExpiresAt = snapshot.claimedExpiresAt
+        chore.updatedAt = now
+        let events = FetchDescriptor<DeferralEvent>(
+            predicate: #Predicate { $0.taskID == choreID && $0.deferredAt >= takenAt }
+        )
+        for event in try context.fetch(events) { context.delete(event) }
+        try context.save()
+        awaitableReconcileAndReloadWidgets(in: context, now: now)
+    }
+
+    /// Hides a chore everywhere without losing its history, or brings it back.
+    public static func setArchived(
+        _ isArchived: Bool,
+        taskID: UUID,
+        in context: ModelContext,
+        now: Date = .now
+    ) throws {
+        let match = FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == taskID })
+        guard let chore = try context.fetch(match).first else { return }
+        chore.isArchived = isArchived
+        chore.updatedAt = now
+        try context.save()
+        FocusTimerController.shared.reconcile(in: context)
+        awaitableReconcileAndReloadWidgets(in: context, now: now)
+    }
+
     /// Marks the current cycle satisfied without logging a real completion (doesn't touch `lastCompletedAt` or `totalCompletionsCount`).
     public static func skipCurrentOccurrence(
         taskID: UUID,
@@ -955,20 +1038,30 @@ public enum TaskActionService {
         return inserted
     }
 
+    // MARK: - After a change
+
+    /// Reminders, Live Activities and sync catching up with the latest change. App Intents wait for it, because the
+    /// system may suspend the app as soon as an intent returns.
+    public private(set) static var followUp: Task<Void, Never>?
+    private static var changeCount = 0
+
     public static func awaitableReconcileAndReloadWidgets(in context: ModelContext, now: Date = .now) {
-        let bundlePath = Bundle.main.bundlePath
-        let isBundledAppOrExtension = bundlePath.hasSuffix(".app") || bundlePath.hasSuffix(".appex")
         #if canImport(WidgetKit)
-        if isBundledAppOrExtension {
+        let bundlePath = Bundle.main.bundlePath
+        if bundlePath.hasSuffix(".app") || bundlePath.hasSuffix(".appex") {
             WidgetCenter.shared.reloadAllTimelines()
         }
         #endif
         guard SharedAppGroup.isMainAppProcess else { return }
-        HouseholdCloudSyncService.shared.pushChangesIfConnected(in: context)
-        let container = SharedAppGroup.sharedModelContainer
-        Task { @MainActor in
+        changeCount += 1
+        let change = changeCount
+        let previous = followUp
+        followUp = Task { @MainActor in
+            await previous?.value
+            // When several changes come at once, the last one does the work for all of them.
+            guard change == changeCount else { return }
             await ReminderCoordinator.shared.reconcileAll(in: context, now: now)
-            withExtendedLifetime(container) {}
+            HouseholdCloudSyncService.shared.pushChangesIfConnected(in: context)
         }
     }
 }

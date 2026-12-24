@@ -72,25 +72,12 @@ public struct StarterChoreTemplate: Identifiable, Codable, Hashable, Sendable {
         firstStep = try container.decodeIfPresent(String.self, forKey: .firstStep) ?? ""
     }
 
+    /// "Every week", "Every Tue and Fri", "Every 2 weeks, when you can".
     public var cadenceTag: String {
         switch scheduleMode {
-        case .rollingFromLastDone:
-            if intervalCount == 1 && intervalUnit == .days { return "Daily" }
-            if intervalCount == 1 && intervalUnit == .weeks { return "Weekly" }
-            if intervalCount == 7 && intervalUnit == .days { return "Weekly" }
-            return "Every \(intervalCount) \(intervalCount == 1 ? intervalUnit.singularLabel : intervalUnit.pluralLabel)"
-        case .fixedCalendar:
-            let formatter = Calendar.current.shortWeekdaySymbols
-            let names = fixedWeekdays.compactMap { day -> String? in
-                guard (1...7).contains(day) else { return nil }
-                return formatter[day - 1]
-            }
-            return "Every " + names.joined(separator: ", ")
-        case .flexibleWhenAble:
-            if intervalCount == 1 && intervalUnit == .weeks { return "When Able · Weekly" }
-            if intervalCount == 7 && intervalUnit == .days { return "When Able · Weekly" }
-            if intervalCount == 14 && intervalUnit == .days { return "When Able · Every 2w" }
-            return "When Able · Every \(intervalCount) \(intervalCount == 1 ? intervalUnit.singularLabel : intervalUnit.pluralLabel)"
+        case .rollingFromLastDone: ChorePhrase.interval(unit: intervalUnit, count: intervalCount)
+        case .flexibleWhenAble: ChorePhrase.interval(unit: intervalUnit, count: intervalCount) + ", when you can"
+        case .fixedCalendar: ChorePhrase.weekdays(fixedWeekdays)
         }
     }
 }

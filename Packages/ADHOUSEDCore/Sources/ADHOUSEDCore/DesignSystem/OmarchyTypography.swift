@@ -19,6 +19,7 @@ public enum ADHOUSEDFontRegistry {
 
     private static let lock = NSLock()
     private nonisolated(unsafe) static var didRegister = false
+    private nonisolated(unsafe) static var availability: [String: Bool] = [:]
 
     private static let fontFileNames: [String] = [
         "OmarchyDisplay",
@@ -53,15 +54,21 @@ public enum ADHOUSEDFontRegistry {
         }
     }
 
+    /// Cached, because every piece of themed text asks.
     public static func isFontAvailable(_ postScriptName: String) -> Bool {
         registerFontsIfNeeded()
+        lock.lock()
+        defer { lock.unlock() }
+        if let known = availability[postScriptName] { return known }
         #if canImport(UIKit)
-        return UIFont(name: postScriptName, size: 14) != nil
+        let isAvailable = UIFont(name: postScriptName, size: 14) != nil
         #elseif canImport(AppKit)
-        return NSFont(name: postScriptName, size: 14) != nil
+        let isAvailable = NSFont(name: postScriptName, size: 14) != nil
         #else
-        return false
+        let isAvailable = false
         #endif
+        availability[postScriptName] = isAvailable
+        return isAvailable
     }
 
     /// Sanitizes arbitrary strings into printable ASCII supported by `OmarchyFont-Regular`
@@ -90,22 +97,124 @@ public enum ADHOUSEDFontRegistry {
     }
 }
 
-// MARK: - Width-Normalized Cross-Theme Typography Roles
+// MARK: - Type roles
 
-public enum ThemeTextStyle: Sendable {
+/// Text roles shared by every theme. Sizes are matched so JetBrains Mono, rounded and plain system type
+/// take up about the same width, and all of them follow Dynamic Type through the accessibility sizes.
+public enum ThemeTextStyle: CaseIterable, Sendable {
+    /// Screen titles.
     case heroDisplay
+    /// The one chore in focus.
+    case title
     case sectionTitle
+    /// Row and card titles.
     case cardTitle
     case subheadlineStrong
     case bodyStrong
     case body
+    /// Buttons and chips.
     case pillLabel
     case captionStrong
     case caption
+    /// The smallest text in the app. Never use anything smaller.
     case microTag
+    /// Large figures such as a count or a time left.
+    case numeral
 
     public static let chip: ThemeTextStyle = .pillLabel
     public static let hudLabel: ThemeTextStyle = .microTag
+
+    var relativeTextStyle: Font.TextStyle {
+        switch self {
+        case .heroDisplay, .numeral: .largeTitle
+        case .title: .title2
+        case .sectionTitle: .title3
+        case .cardTitle: .headline
+        case .bodyStrong, .body: .body
+        case .subheadlineStrong, .pillLabel: .subheadline
+        case .captionStrong, .caption: .footnote
+        case .microTag: .caption
+        }
+    }
+
+    var systemSize: CGFloat {
+        switch self {
+        case .numeral: 36
+        case .heroDisplay: 31
+        case .title: 24
+        case .sectionTitle: 19
+        case .cardTitle: 17
+        case .bodyStrong, .body: 16
+        case .subheadlineStrong: 15
+        case .pillLabel: 14.5
+        case .captionStrong, .caption: 13.5
+        case .microTag: 12
+        }
+    }
+
+    /// JetBrains Mono is about 15% wider than San Francisco, so it runs smaller at the same role.
+    var monospacedSize: CGFloat {
+        switch self {
+        case .numeral: 32
+        case .heroDisplay: 26
+        case .title: 20.5
+        case .sectionTitle: 17
+        case .cardTitle: 15.5
+        case .bodyStrong, .body: 14.5
+        case .subheadlineStrong: 14
+        case .pillLabel: 13.5
+        case .captionStrong, .caption: 12.5
+        case .microTag: 11.5
+        }
+    }
+
+    static let omarchyDisplaySize: CGFloat = 24
+
+    var systemWeight: Font.Weight {
+        switch self {
+        case .heroDisplay, .numeral, .title: .bold
+        case .sectionTitle, .cardTitle, .subheadlineStrong, .bodyStrong, .pillLabel: .semibold
+        case .captionStrong, .microTag: .medium
+        case .body, .caption: .regular
+        }
+    }
+
+    var jetBrainsName: String {
+        switch self {
+        case .heroDisplay, .numeral: ADHOUSEDFontRegistry.jetBrainsExtraBold
+        case .title, .sectionTitle, .cardTitle: ADHOUSEDFontRegistry.jetBrainsBold
+        case .subheadlineStrong, .bodyStrong, .pillLabel: ADHOUSEDFontRegistry.jetBrainsSemiBold
+        case .captionStrong, .microTag: ADHOUSEDFontRegistry.jetBrainsMedium
+        case .body, .caption: ADHOUSEDFontRegistry.jetBrainsRegular
+        }
+    }
+}
+
+/// How much each system text style grows at each Dynamic Type size, relative to the default "Large".
+/// Taken from Apple's type specifications, so themed text keeps pace with the rest of iOS.
+enum DynamicTypeScale {
+    static func factor(for size: DynamicTypeSize, relativeTo style: Font.TextStyle) -> CGFloat {
+        let sizes = pointSizes(for: style)
+        let index = DynamicTypeSize.allCases.firstIndex(of: size) ?? defaultIndex
+        return sizes[min(index, sizes.count - 1)] / sizes[defaultIndex]
+    }
+
+    private static let defaultIndex = 3
+
+    /// Ordered xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1 ... accessibility5.
+    private static func pointSizes(for style: Font.TextStyle) -> [CGFloat] {
+        switch style {
+        case .largeTitle: [31, 32, 33, 34, 36, 38, 40, 44, 48, 52, 56, 60]
+        case .title: [25, 26, 27, 28, 30, 32, 34, 38, 43, 48, 53, 58]
+        case .title2: [19, 20, 21, 22, 24, 26, 28, 34, 39, 44, 50, 56]
+        case .title3: [17, 18, 19, 20, 22, 24, 26, 31, 37, 43, 49, 55]
+        case .subheadline: [12, 13, 14, 15, 17, 19, 21, 25, 30, 36, 42, 49]
+        case .footnote: [12, 12, 12, 13, 15, 17, 19, 23, 27, 33, 38, 44]
+        case .caption: [11, 11, 11, 12, 14, 16, 18, 22, 26, 32, 37, 43]
+        case .callout: [13, 14, 15, 16, 18, 20, 22, 26, 32, 38, 44, 51]
+        default: [14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53]
+        }
+    }
 }
 
 public extension ADHOUSEDThemeTokens {
@@ -122,198 +231,57 @@ public extension ADHOUSEDThemeTokens {
         }
     }
 
-    func baseFontSize(for style: ThemeTextStyle) -> CGFloat {
-        let isMono = (fontDesign == .monospaced)
-        let hasJB = isMono && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.jetBrainsRegular)
-        switch style {
-        case .heroDisplay:
-            if usesOmarchyBlockLettering && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.omarchyDisplayPostScript) {
-                return 19.5
-            }
-            return hasJB ? 21 : (isMono ? 20.5 : 24)
-        case .sectionTitle:
-            return hasJB ? 15.5 : (isMono ? 15.5 : 18.5)
-        case .cardTitle:
-            return hasJB ? 14.2 : (isMono ? 14.0 : 16.2)
-        case .subheadlineStrong:
-            return hasJB ? 12.6 : (isMono ? 12.5 : 14.5)
-        case .bodyStrong:
-            return hasJB ? 12.6 : (isMono ? 12.5 : 14.5)
-        case .body:
-            return hasJB ? 12.5 : (isMono ? 12.4 : 14.5)
-        case .pillLabel:
-            return hasJB ? 11.2 : (isMono ? 11.0 : 12.5)
-        case .captionStrong:
-            return hasJB ? 11.0 : (isMono ? 10.8 : 12.0)
-        case .caption:
-            return hasJB ? 10.8 : (isMono ? 10.6 : 11.8)
-        case .microTag:
-            return hasJB ? 9.5 : (isMono ? 9.4 : 10.0)
-        }
+    private var usesJetBrainsMono: Bool {
+        fontDesign == .monospaced && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.jetBrainsRegular)
     }
 
-    func relativeTextStyle(for style: ThemeTextStyle) -> Font.TextStyle {
-        switch style {
-        case .heroDisplay: return .title2
-        case .sectionTitle: return .title3
-        case .cardTitle: return .headline
-        case .subheadlineStrong, .bodyStrong, .body: return .body
-        case .pillLabel, .captionStrong: return .subheadline
-        case .caption, .microTag: return .caption
+    private var hasOmarchyDisplayFont: Bool {
+        ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.omarchyDisplayPostScript)
+    }
+
+    /// Point size of a role at the default Dynamic Type size.
+    func baseFontSize(for style: ThemeTextStyle) -> CGFloat {
+        if style == .heroDisplay && usesOmarchyBlockLettering && hasOmarchyDisplayFont {
+            return ThemeTextStyle.omarchyDisplaySize
         }
+        return fontDesign == .monospaced ? style.monospacedSize : style.systemSize
     }
 
     static func dynamicScaleFactor(for size: DynamicTypeSize, style: ThemeTextStyle) -> CGFloat {
-        let maxCap: CGFloat = (style == .microTag || style == .pillLabel) ? 1.35 : 1.55
-        let factor: CGFloat
-        switch size {
-        case .xSmall: factor = 0.88
-        case .small: factor = 0.94
-        case .medium: factor = 0.97
-        case .large: factor = 1.0
-        case .xLarge: factor = 1.10
-        case .xxLarge: factor = 1.20
-        case .xxxLarge: factor = 1.32
-        case .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5:
-            factor = maxCap
-        @unknown default:
-            factor = 1.0
-        }
-        return min(maxCap, factor)
+        DynamicTypeScale.factor(for: size, relativeTo: style.relativeTextStyle)
     }
 
-    /// Calibrated font resolver that normalizes character advance widths across
-    /// `JetBrains Mono` (`.monospaced`), `.rounded`, and `.default` while supporting Dynamic Type.
     func font(_ style: ThemeTextStyle, dynamicTypeSize: DynamicTypeSize = .large) -> Font {
         ADHOUSEDFontRegistry.registerFontsIfNeeded()
-        let isMono = (fontDesign == .monospaced)
-        let hasJB = isMono && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.jetBrainsRegular)
-        let base = baseFontSize(for: style)
-        let relative = relativeTextStyle(for: style)
-        let sysSize = base * Self.dynamicScaleFactor(for: dynamicTypeSize, style: style)
+        let size = baseFontSize(for: style) * Self.dynamicScaleFactor(for: dynamicTypeSize, style: style)
 
-        switch style {
-        case .heroDisplay:
-            if usesOmarchyBlockLettering && ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.omarchyDisplayPostScript) {
-                return .custom(ADHOUSEDFontRegistry.omarchyDisplayPostScript, size: base, relativeTo: relative)
-            }
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .heavy, design: fontDesign)
-
-        case .sectionTitle:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .heavy, design: fontDesign)
-
-        case .cardTitle:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .bold, design: fontDesign)
-
-        case .subheadlineStrong:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .bold, design: fontDesign)
-
-        case .bodyStrong:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsSemiBold, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .semibold, design: fontDesign)
-
-        case .body:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsRegular, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .regular, design: fontDesign)
-
-        case .pillLabel:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsBold, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .bold, design: fontDesign)
-
-        case .captionStrong:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsSemiBold, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .semibold, design: fontDesign)
-
-        case .caption:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsRegular, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .regular, design: fontDesign)
-
-        case .microTag:
-            if hasJB {
-                return .custom(ADHOUSEDFontRegistry.jetBrainsExtraBold, size: base, relativeTo: relative)
-            }
-            return .system(size: sysSize, weight: .heavy, design: fontDesign)
+        if style == .heroDisplay && usesOmarchyBlockLettering && hasOmarchyDisplayFont {
+            return .custom(ADHOUSEDFontRegistry.omarchyDisplayPostScript, fixedSize: size)
         }
+        if usesJetBrainsMono {
+            return .custom(style.jetBrainsName, fixedSize: size)
+        }
+        return .system(size: size, weight: style.systemWeight, design: fontDesign)
     }
 
-    /// Calibrated tracking per role so monospaced strings stay compact while display kickers breathe.
     func tracking(for style: ThemeTextStyle) -> CGFloat {
-        let isMono = (fontDesign == .monospaced)
+        let isMono = fontDesign == .monospaced
         switch style {
-        case .heroDisplay:
-            return usesOmarchyBlockLettering ? 0.6 : (isMono ? -0.2 : -0.35)
-        case .sectionTitle:
-            return isMono ? 0.25 : -0.2
-        case .cardTitle:
-            return isMono ? -0.2 : -0.15
-        case .subheadlineStrong, .bodyStrong, .body:
-            return isMono ? -0.15 : 0
-        case .pillLabel:
-            return isMono ? -0.2 : 0
-        case .captionStrong, .caption:
-            return isMono ? -0.1 : 0
-        case .microTag:
-            return isMono ? 0.55 : 0.7
+        case .heroDisplay: return usesOmarchyBlockLettering ? 0.6 : (isMono ? -0.6 : -0.4)
+        case .numeral, .title: return isMono ? -0.5 : -0.3
+        case .sectionTitle, .cardTitle: return isMono ? -0.3 : -0.15
+        case .subheadlineStrong, .bodyStrong, .body, .pillLabel: return isMono ? -0.2 : 0
+        case .captionStrong, .caption, .microTag: return isMono ? -0.1 : 0
         }
     }
 
-    /// Rich luminous multi-stop gradient for hero lettering so titles never look flat.
+    /// Fill for Omarchy block lettering.
     var heroLetteringGradient: LinearGradient {
-        if isTerminalHUD || usesOmarchyBlockLettering {
-            if isDark {
-                return LinearGradient(
-                    colors: [
-                        primaryInk,
-                        accentPrimary,
-                        focusGradientColors.last ?? accentSecondary
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            } else {
-                return LinearGradient(
-                    colors: [
-                        primaryInk,
-                        accentPrimary,
-                        accentSecondary
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            }
-        } else {
-            return LinearGradient(
-                colors: [
-                    primaryInk,
-                    primaryInk.opacity(0.92),
-                    accentPrimary
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
+        LinearGradient(
+            colors: [primaryInk, accentPrimary, isDark ? (focusGradientColors.last ?? accentSecondary) : accentSecondary],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 }
 
@@ -421,102 +389,7 @@ public struct OmarchyPrismEmblemView: View {
     }
 }
 
-// MARK: - Authentic Omarchy Block-Chiseled & Dimensional Hero Header
-
-public struct DimensionalHeroTitleView: View {
-    @Environment(\.adhousedTheme) private var theme
-    public let title: String
-    public var subtitle: String?
-    public var lineLimit: Int
-
-    public init(title: String, subtitle: String? = nil, lineLimit: Int = 2) {
-        self.title = title
-        self.subtitle = subtitle
-        self.lineLimit = lineLimit
-    }
-
-    public var body: some View {
-        let useOmarchyBlock = theme.usesOmarchyBlockLettering &&
-            ADHOUSEDFontRegistry.isFontAvailable(ADHOUSEDFontRegistry.omarchyDisplayPostScript)
-
-        VStack(alignment: .leading, spacing: useOmarchyBlock ? 5 : 4) {
-            if useOmarchyBlock {
-                let displayStr = ADHOUSEDFontRegistry.sanitizeForOmarchyDisplay(title)
-                ZStack(alignment: .topLeading) {
-                    // Crisp chiseled extrusion shadow layer
-                    Text(displayStr)
-                        .font(.custom(ADHOUSEDFontRegistry.omarchyDisplayPostScript, size: 19.5))
-                        .tracking(0.7)
-                        .lineSpacing(3)
-                        .foregroundStyle(Color.black.opacity(theme.isDark ? 0.62 : 0.16))
-                        .offset(x: 1.25, y: 1.6)
-                        .lineLimit(lineLimit)
-                        .minimumScaleFactor(0.72)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityHidden(true)
-
-                    // Luminous gradient face
-                    Text(displayStr)
-                        .font(.custom(ADHOUSEDFontRegistry.omarchyDisplayPostScript, size: 19.5))
-                        .tracking(0.7)
-                        .lineSpacing(3)
-                        .foregroundStyle(theme.heroLetteringGradient)
-                        .shadow(
-                            color: theme.accentPrimary.opacity(theme.isDark ? 0.26 : 0.08),
-                            radius: 6,
-                            x: 0,
-                            y: 2
-                        )
-                        .lineLimit(lineLimit)
-                        .minimumScaleFactor(0.72)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                ZStack(alignment: .topLeading) {
-                    // Subtle warm/cool depth relief so non-Omarchy headers also feel tactile, never flat
-                    Text(title)
-                        .themeFont(.heroDisplay, in: theme)
-                        .foregroundStyle(
-                            theme.usesHardOffsetShadow
-                                ? theme.borderInk.opacity(0.22)
-                                : Color.black.opacity(theme.isDark ? 0.42 : 0.07)
-                        )
-                        .offset(x: 0.7, y: 1.2)
-                        .lineLimit(lineLimit)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityHidden(true)
-
-                    Text(title)
-                        .themeFont(.heroDisplay, in: theme)
-                        .foregroundStyle(theme.heroLetteringGradient)
-                        .lineLimit(lineLimit)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if let subtitle, !subtitle.isEmpty {
-                HStack(spacing: 6) {
-                    if theme.isTerminalHUD {
-                        Text("//")
-                            .themeFont(.microTag, in: theme)
-                            .foregroundStyle(theme.accentPrimary)
-                    } else {
-                        Circle()
-                            .fill(theme.accentPrimary)
-                            .frame(width: 5.5, height: 5.5)
-                    }
-                    Text(subtitle)
-                        .themeFont(.captionStrong, in: theme)
-                        .foregroundStyle(theme.secondaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Compact Omarchy Wordmark Preview Badge (For Settings & Theme Studio)
+// MARK: - Omarchy wordmark badge
 
 public struct OmarchyWordmarkBadge: View {
     public let text: String
@@ -557,71 +430,5 @@ public struct OmarchyWordmarkBadge: View {
             )
             .shadow(color: .black.opacity(isDark ? 0.5 : 0.12), radius: 1, x: 0.8, y: 1.0)
             .fixedSize(horizontal: true, vertical: false)
-    }
-}
-
-// MARK: - Dimensional Non-Flat Section Header Bar
-
-public struct DimensionalSectionHeader<Trailing: View>: View {
-    @Environment(\.adhousedTheme) private var theme
-    public let title: String
-    public var accentTint: Color?
-    @ViewBuilder public var trailing: () -> Trailing
-
-    public init(
-        title: String,
-        accentTint: Color? = nil,
-        @ViewBuilder trailing: @escaping () -> Trailing
-    ) {
-        self.title = title
-        self.accentTint = accentTint
-        self.trailing = trailing
-    }
-
-    public var body: some View {
-        let barColor = accentTint ?? theme.accentPrimary
-
-        HStack(alignment: .center, spacing: 8) {
-            if theme.isTerminalHUD {
-                Text("▸")
-                    .font(.system(size: 13, weight: .black, design: .monospaced))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: theme.focusGradientColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-            } else {
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [barColor, theme.accentSecondary],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: 4, height: 16)
-            }
-
-            Text(theme.isTerminalHUD ? title.uppercased() : title)
-                .themeFont(.sectionTitle, in: theme)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [
-                            theme.primaryInk,
-                            theme.primaryInk.opacity(theme.isDark ? 0.86 : 0.92)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .shadow(color: .black.opacity(theme.isDark ? 0.35 : 0.04), radius: 1, x: 0, y: 1)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: 6)
-
-            trailing()
-        }
     }
 }

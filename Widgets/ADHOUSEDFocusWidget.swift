@@ -429,10 +429,10 @@ struct ADHOUSEDFocusWidgetView: View {
 
                         SalientText(
                             top.title,
-                            bionicEnabled: entry.bionicReadingEnabled,
-                            font: .subheadline.weight(.heavy),
+                            style: .subheadlineStrong,
                             color: theme.primaryInk,
-                            lineLimit: 2
+                            lineLimit: 2,
+                            bionicEnabled: entry.bionicReadingEnabled
                         )
 
                         Spacer(minLength: 2)
@@ -459,10 +459,10 @@ struct ADHOUSEDFocusWidgetView: View {
 
                             SalientText(
                                 top.title,
-                                bionicEnabled: entry.bionicReadingEnabled,
-                                font: .subheadline.weight(.heavy),
+                                style: .subheadlineStrong,
                                 color: theme.primaryInk,
-                                lineLimit: 2
+                                lineLimit: 2,
+                                bionicEnabled: entry.bionicReadingEnabled
                             )
 
                             Spacer(minLength: 2)
@@ -597,10 +597,10 @@ struct ADHOUSEDFocusWidgetView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     SalientText(
                         item.title,
-                        bionicEnabled: entry.bionicReadingEnabled,
-                        font: .caption.weight(.heavy),
+                        style: .captionStrong,
                         color: theme.primaryInk,
-                        lineLimit: 1
+                        lineLimit: 1,
+                        bionicEnabled: entry.bionicReadingEnabled
                     )
                     Text(item.cadenceSummary)
                         .font(.system(size: 10, weight: .semibold))
@@ -629,13 +629,13 @@ struct ADHOUSEDFocusWidgetView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     SalientText(
                         item.title,
-                        bionicEnabled: entry.bionicReadingEnabled,
-                        font: .caption.weight(.heavy),
+                        style: .captionStrong,
                         color: theme.primaryInk,
-                        lineLimit: 1
+                        lineLimit: 1,
+                        bionicEnabled: entry.bionicReadingEnabled
                     )
                     HStack(spacing: 5) {
-                        Text("\(item.room.shortTitle) · ~\(item.estimatedMinutes) min")
+                        Text("\(item.room.title) · ~\(item.estimatedMinutes) min")
                         if let turn = item.turnBadge {
                             Text("· \(turn)")
                         }

@@ -11,22 +11,13 @@ public struct QuickAddDraft: Equatable, Sendable {
     public var energyLevel: EnergyLevel
     public var firstStep: String
 
+    /// "Every week", "On set days" or "Every 2 weeks, when you can".
     public var scheduleSummary: String {
-        switch scheduleMode {
-        case .flexibleWhenAble:
-            return "When able"
-        case .fixedCalendar:
-            return "Specific days"
-        case .rollingFromLastDone:
-            if intervalUnit == .days && intervalCount == 1 { return "Daily" }
-            if (intervalUnit == .weeks && intervalCount == 1) || (intervalUnit == .days && intervalCount == 7) {
-                return "Weekly"
-            }
-            if (intervalUnit == .months && intervalCount == 1) || (intervalUnit == .days && intervalCount == 30) {
-                return "Monthly"
-            }
-            let unit = intervalCount == 1 ? intervalUnit.singularLabel : intervalUnit.pluralLabel
-            return "Every \(intervalCount) \(unit)"
+        let interval = ChorePhrase.interval(unit: intervalUnit, count: intervalCount)
+        return switch scheduleMode {
+        case .rollingFromLastDone: interval
+        case .flexibleWhenAble: interval + ", when you can"
+        case .fixedCalendar: scheduleMode.title
         }
     }
 }

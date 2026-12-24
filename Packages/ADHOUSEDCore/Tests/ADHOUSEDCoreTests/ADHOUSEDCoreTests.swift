@@ -314,8 +314,7 @@ struct ADHOUSEDCoreTests {
         #expect(task45Alarm.reminderIntervalSummary == "Reminds every 45 min")
         #expect(task45Alarm.reminderBadgeIcon == "alarm.fill")
 
-        #expect(EnergyLevel.lowSpoons.label == "Quick & Easy")
-        #expect(EnergyLevel.lowSpoons.badgeText == "Easy")
+        #expect(EnergyLevel.lowSpoons.label == "Quick & easy")
 
         #expect(ChoreIconCatalog.mappedOmarchyGlyphKey(for: "dishwasher.fill") == "dishes")
         #expect(ChoreIconCatalog.mappedOmarchyGlyphKey(for: "omarchy:ghost") == "ghost")

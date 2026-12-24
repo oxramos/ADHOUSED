@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -9,27 +10,22 @@ import AppKit
 
 public extension Color {
     init(hex: String) {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&int)
-        let a, r, g, b: UInt64
-        switch cleaned.count {
-        case 3:
-            (a, r, g, b) = (255, (int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17)
-        case 6:
-            (a, r, g, b) = (255, int >> 16, int >> 8 & 0xFF, int & 0xFF)
-        case 8:
-            (a, r, g, b) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
-        default:
-            (a, r, g, b) = (255, 78, 159, 110)
-        }
+        self.init(HexColor(hex) ?? HexColor(red: 78 / 255, green: 159 / 255, blue: 110 / 255))
+    }
+
+    init(_ hexColor: HexColor) {
         self.init(
             .sRGB,
-            red: Double(r) / 255.0,
-            green: Double(g) / 255.0,
-            blue: Double(b) / 255.0,
-            opacity: Double(a) / 255.0
+            red: hexColor.red,
+            green: hexColor.green,
+            blue: hexColor.blue,
+            opacity: hexColor.alpha
         )
+    }
+
+    /// The color's sRGB channels, ignoring opacity.
+    var hexColor: HexColor {
+        HexColor(toHexString()) ?? .black
     }
 
     func toHexString() -> String {
@@ -61,16 +57,7 @@ public extension Color {
     }
 
     static func relativeLuminance(ofHex hex: String) -> Double {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&int)
-        let r = Double((int >> 16) & 0xFF) / 255.0
-        let g = Double((int >> 8) & 0xFF) / 255.0
-        let b = Double(int & 0xFF) / 255.0
-        func linear(_ c: Double) -> Double {
-            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        HexColor(hex)?.luminance ?? 0
     }
 
     static func relativeLuminance(of color: Color) -> Double {
@@ -94,7 +81,7 @@ public extension Color {
     }
 }
 
-// MARK: - Multi-Family Theme Token Palette + User Color Customization
+// MARK: - Theme tokens
 
 public struct ADHOUSEDThemeTokens: Sendable {
     public var preset: ThemePreset
@@ -123,6 +110,16 @@ public struct ADHOUSEDThemeTokens: Sendable {
     public var onWarming: Color
     public var onDueNow: Color
     public var onUrgent: Color
+
+    /// Accent and status colors adjusted so they stay legible as small text on cards and canvas (4.5:1 or better).
+    public var accentInk: Color
+    public var freshInk: Color
+    public var warmingInk: Color
+    public var dueNowInk: Color
+    public var urgentInk: Color
+
+    private var roomFills: [RoomCategory: Color] = [:]
+    private var roomInks: [RoomCategory: Color] = [:]
 
     public var cardCornerRadius: CGFloat
     public var pillCornerRadius: CGFloat
@@ -179,33 +176,103 @@ public struct ADHOUSEDThemeTokens: Sendable {
 
     // MARK: Token Resolution (Base Preset + Per-Theme User Color Overrides)
 
+    private struct CacheKey: Hashable {
+        let preset: ThemePreset
+        let isDark: Bool
+        let overrides: ThemeColorOverrides
+    }
+
+    private static let resolvedTokens = OSAllocatedUnfairLock<[CacheKey: ADHOUSEDThemeTokens]>(initialState: [:])
+
     public static func resolve(
         preset: ThemePreset,
         colorScheme: ColorScheme,
         overrides: ThemeColorOverrides? = nil
     ) -> ADHOUSEDThemeTokens {
         let effectiveOverrides = overrides ?? ADHOUSEDPreferences.shared.colorOverrides(for: preset)
+        let key = CacheKey(preset: preset, isDark: colorScheme == .dark, overrides: effectiveOverrides)
+        if let cached = resolvedTokens.withLock({ $0[key] }) {
+            return cached
+        }
+
         var tokens = resolveBase(preset: preset, isDark: colorScheme == .dark)
         tokens.apply(overrides: effectiveOverrides)
+        tokens.deriveLegibleInks()
+        tokens.deriveRoomPalette()
+
+        resolvedTokens.withLock { cache in
+            // The theme editor resolves a new palette for every drag of a color well.
+            if cache.count > 96 { cache.removeAll() }
+            cache[key] = tokens
+        }
         return tokens
     }
 
+    /// Resolves from the raw preset stored in widget entries and Live Activity states.
+    public static func resolve(presetRaw: String, colorScheme: ColorScheme) -> ADHOUSEDThemeTokens {
+        resolve(preset: ThemePreset(rawValue: presetRaw) ?? .quietSanctuary, colorScheme: colorScheme)
+    }
+
+    private mutating func deriveLegibleInks() {
+        let surfaces = [cardSurface, cardElevatedSurface, canvasBackground].map(\.hexColor)
+        func ink(_ color: Color) -> Color { Color(color.hexColor.readable(on: surfaces)) }
+        accentInk = ink(accentPrimary)
+        freshInk = ink(freshColor)
+        warmingInk = ink(warmingColor)
+        dueNowInk = ink(dueNowColor)
+        urgentInk = ink(urgentColor)
+    }
+
+    /// Rooms use cool hues so green, yellow, orange and red only ever describe how fresh something is.
+    private mutating func deriveRoomPalette() {
+        let surfaces = [cardSurface, cardElevatedSurface, canvasBackground].map(\.hexColor)
+        let muted = secondaryInk.hexColor
+        let muting: Double = switch preset {
+        case .quattroMinimal, .quattroAsh, .omarchyMatteBlack: 0.62
+        case .quietSanctuary, .japandiMoss, .nordicDaylight, .matchaOat: 0.3
+        default: 0.1
+        }
+
+        for room in RoomCategory.allCases {
+            let base: HexColor = switch room {
+            case .kitchen: HexColor(isDark ? "#F2A0C0" : "#A93A66") ?? muted
+            case .bathroom: HexColor(isDark ? "#7CC4F8" : "#1C6FB0") ?? muted
+            case .bedroom: HexColor(isDark ? "#B9A0F0" : "#6847B5") ?? muted
+            case .living: HexColor(isDark ? "#93A8FA" : "#3F55BC") ?? muted
+            case .laundry: HexColor(isDark ? "#68D3E3" : "#0B7285") ?? muted
+            case .petsAndPlants: HexColor(isDark ? "#E29BE8" : "#94389C") ?? muted
+            case .entryAndTrash: HexColor(isDark ? "#A9B8CC" : "#4F6379") ?? muted
+            case .general: accentPrimary.hexColor
+            }
+            let fill = base.mixed(with: muted, amount: muting)
+            roomFills[room] = Color(fill)
+            roomInks[room] = Color(fill.readable(on: surfaces))
+        }
+    }
+
     public mutating func apply(overrides: ThemeColorOverrides) {
-        if let hex = overrides.canvasBackgroundHex {
-            let customBg = Color(hex: hex)
-            canvasBackground = customBg
-            isDark = Color.relativeLuminance(ofHex: hex) < 0.35
-            canvasSecondary = customBg.opacity(0.88)
+        if let hex = overrides.canvasBackgroundHex, let canvas = HexColor(hex) {
+            let paletteWasDark = isDark
+            canvasBackground = Color(canvas)
+            isDark = canvas.luminance < 0.18
+            canvasSecondary = Color(canvas.mixed(with: isDark ? .white : .black, amount: 0.08))
+            if isDark != paletteWasDark {
+                // A light canvas under a dark palette (or the reverse) needs its own surfaces and inks.
+                cardSurface = Color(canvas.mixed(with: .white, amount: isDark ? 0.07 : 0.7))
+                cardElevatedSurface = Color(canvas.mixed(with: .white, amount: isDark ? 0.12 : 0.85))
+                primaryInk = Color(hex: isDark ? "#F5F5F7" : "#17181C")
+                secondaryInk = Color(hex: isDark ? "#B9BCC6" : "#4C4F58")
+                borderInk = Color(canvas.mixed(with: isDark ? .white : .black, amount: 0.18))
+            }
         }
         if let hex = overrides.cardSurfaceHex {
             let customCard = Color(hex: hex)
             cardSurface = customCard
             cardElevatedSurface = customCard
         }
-        if let hex = overrides.primaryInkHex {
-            let customInk = Color(hex: hex)
-            primaryInk = customInk
-            secondaryInk = customInk.opacity(0.74)
+        if let hex = overrides.primaryInkHex, let ink = HexColor(hex) {
+            primaryInk = Color(ink)
+            secondaryInk = Color(ink.mixed(with: cardSurface.hexColor, amount: 0.26))
         }
         if let hex = overrides.accentPrimaryHex {
             let customAccent = Color(hex: hex)
@@ -307,6 +374,11 @@ public struct ADHOUSEDThemeTokens: Sendable {
             onWarming: Color.idealForeground(onHex: warm),
             onDueNow: Color.idealForeground(onHex: due),
             onUrgent: Color.idealForeground(onHex: urgent),
+            accentInk: Color(hex: accent1),
+            freshInk: Color(hex: fresh),
+            warmingInk: Color(hex: warm),
+            dueNowInk: Color(hex: due),
+            urgentInk: Color(hex: urgent),
             cardCornerRadius: cardRadius,
             pillCornerRadius: pillRadius,
             cardBorderWidth: borderWidth,
@@ -334,7 +406,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#242320", inkSec: "#66625A", border: "#DFD9CC",
                 accent1: "#4C755D", accent2: "#7A7062",
                 fresh: "#4C755D", warm: "#A37235", due: "#B05D47", urgent: "#9E463A",
-                cardRadius: 20, pillRadius: 12, borderWidth: 1.0, font: .rounded
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded
             )
         case (.quietSanctuary, true):
             return makeTokens(
@@ -343,7 +415,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#EAE8E3", inkSec: "#9E9B93", border: "#30333B",
                 accent1: "#82B095", accent2: "#ADA290",
                 fresh: "#82B095", warm: "#D6AE72", due: "#D48972", urgent: "#CC6E60",
-                cardRadius: 20, pillRadius: 12, borderWidth: 1.0, font: .rounded
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded
             )
 
         // 2. Japandi Stone & Moss
@@ -374,7 +446,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#19222E", inkSec: "#586778", border: "#D4DEE8",
                 accent1: "#3D668E", accent2: "#3E806E",
                 fresh: "#3E806E", warm: "#A67322", due: "#B85642", urgent: "#AA3C3C",
-                cardRadius: 18, pillRadius: 12, borderWidth: 1.0, font: .default
+                cardRadius: 20, pillRadius: 14, borderWidth: 1.0, font: .default
             )
         case (.nordicDaylight, true):
             return makeTokens(
@@ -383,7 +455,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#EAF0F7", inkSec: "#96A5B8", border: "#2B3646",
                 accent1: "#7AAAD6", accent2: "#72BDA8",
                 fresh: "#72BDA8", warm: "#E2B466", due: "#E3856E", urgent: "#DA6969",
-                cardRadius: 18, pillRadius: 12, borderWidth: 1.0, font: .default
+                cardRadius: 20, pillRadius: 14, borderWidth: 1.0, font: .default
             )
 
         // =================================================================
@@ -398,7 +470,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#20271D", inkSec: "#5E6859", border: "#D8DDD0",
                 accent1: "#497E44", accent2: "#BA5E4A",
                 fresh: "#497E44", warm: "#A6731E", due: "#C2553E", urgent: "#B53E3E",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0, font: .rounded
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded
             )
         case (.matchaOat, true):
             return makeTokens(
@@ -407,7 +479,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#EEF4EA", inkSec: "#9EAE99", border: "#2E392E",
                 accent1: "#88C681", accent2: "#EE9A87",
                 fresh: "#88C681", warm: "#EBB95C", due: "#EE866E", urgent: "#E36767",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0, font: .rounded
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded
             )
 
         // 5. Cozy Lo-Fi Dusk
@@ -418,7 +490,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#F1EDF9", inkSec: "#A8A1C4", border: "#37324E",
                 accent1: "#AA92F7", accent2: "#F4A182",
                 fresh: "#7ACCA9", warm: "#F2C374", due: "#F48F81", urgent: "#EE6E82",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0, font: .rounded,
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded,
                 focusGrad: ["#AA92F7", "#F4A182"]
             )
         case (.lofiDusk, false):
@@ -428,7 +500,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#221C36", inkSec: "#635980", border: "#D6CCEC",
                 accent1: "#684AD1", accent2: "#C45D3E",
                 fresh: "#368566", warm: "#A66E1C", due: "#C44E3F", urgent: "#B5354B",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0, font: .rounded,
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded,
                 focusGrad: ["#684AD1", "#C45D3E"]
             )
 
@@ -440,7 +512,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#E8F6F9", inkSec: "#93B4BE", border: "#253C48",
                 accent1: "#42BEB6", accent2: "#69A8EC",
                 fresh: "#52CE9D", warm: "#ECC76E", due: "#F2836B", urgent: "#EA7355",
-                cardRadius: 20, pillRadius: 13, borderWidth: 1.0, font: .default,
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .default,
                 focusGrad: ["#42BEB6", "#69A8EC"]
             )
         case (.oceanicFocus, false):
@@ -450,7 +522,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#10242C", inkSec: "#4C6A76", border: "#C7DCE2",
                 accent1: "#197A76", accent2: "#2966A6",
                 fresh: "#207E5B", warm: "#A37018", due: "#C24E36", urgent: "#B33830",
-                cardRadius: 20, pillRadius: 13, borderWidth: 1.0, font: .default,
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .default,
                 focusGrad: ["#197A76", "#2966A6"]
             )
 
@@ -462,7 +534,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#1E1915", inkSec: "#665C54", border: "#E2D9CC",
                 accent1: "#33855B", accent2: "#BF6328",
                 fresh: "#33855B", warm: "#A86C18", due: "#C44D32", urgent: "#B53333",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0
             )
         case (.warmTactileBento, true):
             return makeTokens(
@@ -471,7 +543,7 @@ public struct ADHOUSEDThemeTokens: Sendable {
                 ink: "#F6EFE7", inkSec: "#AA9F94", border: "#322B25",
                 accent1: "#56C88C", accent2: "#F29E4C",
                 fresh: "#56C88C", warm: "#F7B242", due: "#F26E51", urgent: "#F45656",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0
             )
 
         // 8. Tactile Studio Pop (Refined Neo-Brutalist)
@@ -811,26 +883,23 @@ public struct ADHOUSEDThemeTokens: Sendable {
         }
     }
 
-    public func roomAccent(for room: RoomCategory) -> Color {
-        if preset == .quattroMinimal || preset == .quattroAsh || preset == .quietSanctuary {
-            switch room {
-            case .kitchen, .living, .general: return accentPrimary
-            case .bathroom, .laundry, .bedroom: return accentSecondary
-            case .petsAndPlants: return freshColor
-            case .entryAndTrash: return dueNowColor
-            }
+    /// Status color that stays legible as text, for labels such as "Due today".
+    public func ink(for stage: FreshnessStage) -> Color {
+        switch stage {
+        case .fresh: return freshInk
+        case .warming: return warmingInk
+        case .dueToday: return dueNowInk
+        case .needsAttentionNow: return urgentInk
         }
+    }
 
-        switch room {
-        case .kitchen: return warmingColor
-        case .bathroom: return accentSecondary
-        case .bedroom: return isDark ? Color(hex: "#B497E7") : Color(hex: "#6B4BA8")
-        case .living: return accentPrimary
-        case .laundry: return isDark ? Color(hex: "#73A9E6") : Color(hex: "#3366A6")
-        case .petsAndPlants: return freshColor
-        case .entryAndTrash: return dueNowColor
-        case .general: return accentPrimary
-        }
+    public func roomAccent(for room: RoomCategory) -> Color {
+        roomFills[room] ?? accentPrimary
+    }
+
+    /// Room color that stays legible as text or as an icon on cards.
+    public func roomInk(for room: RoomCategory) -> Color {
+        roomInks[room] ?? accentInk
     }
 
     public func onRoomAccent(for room: RoomCategory) -> Color {
@@ -848,268 +917,5 @@ public extension EnvironmentValues {
     var adhousedTheme: ADHOUSEDThemeTokens {
         get { self[ADHOUSEDThemeKey.self] }
         set { self[ADHOUSEDThemeKey.self] = newValue }
-    }
-}
-
-// MARK: - Dimensional Card, Input Field & Tactile Gradient Button Modifiers
-
-public struct ThemedCardModifier: ViewModifier {
-    @Environment(\.adhousedTheme) private var theme
-    public var highlightTint: Color?
-    public var leadingStripe: Color?
-    public var compact: Bool
-
-    public init(highlightTint: Color? = nil, leadingStripe: Color? = nil, compact: Bool = false) {
-        self.highlightTint = highlightTint
-        self.leadingStripe = leadingStripe
-        self.compact = compact
-    }
-
-    public func body(content: Content) -> some View {
-        let radius = compact
-            ? max(theme.isTerminalHUD ? 7 : 12, theme.cardCornerRadius - (theme.isTerminalHUD ? 2 : 6))
-            : theme.cardCornerRadius
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-
-        content
-            .background {
-                ZStack {
-                    if theme.usesHardOffsetShadow {
-                        shape
-                            .fill(highlightTint ?? theme.hardShadowColor)
-                            .offset(
-                                x: compact ? 2.5 : theme.hardShadowOffset,
-                                y: compact ? 2.5 : theme.hardShadowOffset
-                            )
-                    }
-
-                    // Base card surface + subtle top-lit elevation gradient
-                    shape
-                        .fill(theme.cardSurface)
-                    shape
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(theme.isDark ? 0.045 : 0.55),
-                                    Color.clear,
-                                    Color.black.opacity(theme.isDark ? 0.14 : 0.015)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-
-                    if let highlightTint, !theme.usesHardOffsetShadow {
-                        shape
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        highlightTint.opacity(theme.isTerminalHUD ? (theme.isDark ? 0.09 : 0.055) : (theme.isDark ? 0.10 : 0.065)),
-                                        highlightTint.opacity(0.012)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    }
-                }
-            }
-            .overlay(alignment: .leading) {
-                if let leadingStripe {
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: radius,
-                        bottomLeadingRadius: radius,
-                        bottomTrailingRadius: 2,
-                        topTrailingRadius: 2,
-                        style: .continuous
-                    )
-                    .fill(leadingStripe)
-                    .frame(width: 4.5)
-                    .padding(.vertical, 1)
-                }
-            }
-            .overlay {
-                if theme.isTerminalHUD && highlightTint != nil {
-                    shape
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: theme.focusGradientColors,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: compact ? 1.35 : 1.65
-                        )
-                } else if theme.usesHardOffsetShadow {
-                    shape
-                        .strokeBorder(theme.borderInk, lineWidth: theme.cardBorderWidth)
-                } else {
-                    ZStack {
-                        shape
-                            .strokeBorder(
-                                highlightTint != nil
-                                    ? (highlightTint ?? theme.borderInk).opacity(0.48)
-                                    : theme.borderInk,
-                                lineWidth: theme.cardBorderWidth
-                            )
-                        // Subtle top-lit specular rim
-                        shape
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(theme.isDark ? 0.10 : 0.65),
-                                        Color.clear
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .center
-                                ),
-                                lineWidth: 0.8
-                            )
-                    }
-                }
-            }
-            .shadow(
-                color: theme.usesHardOffsetShadow
-                    ? .clear
-                    : (theme.isTerminalHUD
-                        ? Color.black.opacity(theme.isDark ? 0.36 : 0.06)
-                        : theme.hardShadowColor),
-                radius: compact ? 5 : 10,
-                x: 0,
-                y: compact ? 2 : 4
-            )
-    }
-}
-
-public struct ThemedInputFieldModifier: ViewModifier {
-    @Environment(\.adhousedTheme) private var theme
-
-    public init() {}
-
-    public func body(content: Content) -> some View {
-        let radius: CGFloat = theme.isTerminalHUD ? 7 : 12
-        content
-            .foregroundStyle(theme.primaryInk)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 11)
-            .background(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.canvasSecondary)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(theme.borderInk.opacity(0.75), lineWidth: 0.9)
-            }
-    }
-}
-
-public extension View {
-    func adhousedCard(highlightTint: Color? = nil, leadingStripe: Color? = nil, compact: Bool = false) -> some View {
-        modifier(ThemedCardModifier(highlightTint: highlightTint, leadingStripe: leadingStripe, compact: compact))
-    }
-
-    func adhousedInputField() -> some View {
-        modifier(ThemedInputFieldModifier())
-    }
-
-    func adhousedAnimation<V: Equatable>(_ animation: Animation?, value: V, reduceMotion: Bool) -> some View {
-        self.animation(reduceMotion ? nil : animation, value: value)
-    }
-}
-
-public struct TactileActionButtonStyle: ButtonStyle {
-    @Environment(\.adhousedTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    public var fill: Color
-    public var foreground: Color
-    public var cornerRadius: CGFloat?
-
-    public init(fill: Color, foreground: Color = .white, cornerRadius: CGFloat? = nil) {
-        self.fill = fill
-        self.foreground = foreground
-        self.cornerRadius = cornerRadius
-    }
-
-    public func makeBody(configuration: Configuration) -> some View {
-        let radius = cornerRadius ?? theme.pillCornerRadius
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let pressed = configuration.isPressed
-
-        configuration.label
-            .foregroundStyle(foreground)
-            .shadow(
-                color: .black.opacity(foreground == .white ? 0.18 : 0.0),
-                radius: 0.8,
-                x: 0,
-                y: 0.8
-            )
-            .background {
-                ZStack {
-                    if theme.usesHardOffsetShadow {
-                        shape
-                            .fill(theme.borderInk)
-                            .offset(x: pressed ? 0.5 : 2.8, y: pressed ? 0.5 : 2.8)
-                    }
-                    shape.fill(fill.opacity(theme.isTerminalHUD && pressed ? 0.84 : 1.0))
-
-                    // Burnished top-lit sheen (matches Omarchy Quattro 4.x Interactive States)
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(theme.isDark ? 0.16 : 0.22),
-                                Color.clear,
-                                Color.black.opacity(theme.isDark ? 0.16 : 0.06)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                }
-            }
-            .overlay {
-                if theme.usesHardOffsetShadow {
-                    shape.strokeBorder(theme.borderInk, lineWidth: 1.8)
-                } else if theme.isTerminalHUD {
-                    if pressed {
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: theme.focusGradientColors,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.6
-                        )
-                    } else {
-                        ZStack {
-                            shape.strokeBorder(theme.borderInk.opacity(0.75), lineWidth: 1.0)
-                            shape.strokeBorder(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.28), Color.clear],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 0.9
-                            )
-                        }
-                    }
-                } else {
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(theme.isDark ? 0.18 : 0.45),
-                                theme.borderInk.opacity(0.55)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.9
-                    )
-                }
-            }
-            .offset(
-                x: theme.usesHardOffsetShadow && pressed ? 2.0 : 0,
-                y: theme.usesHardOffsetShadow && pressed ? 2.0 : 0
-            )
-            .scaleEffect(!reduceMotion && !theme.usesHardOffsetShadow && pressed ? (theme.isTerminalHUD ? 0.975 : 0.96) : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72), value: pressed)
     }
 }

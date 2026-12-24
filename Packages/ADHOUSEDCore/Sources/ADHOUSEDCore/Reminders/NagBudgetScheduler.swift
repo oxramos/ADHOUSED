@@ -49,6 +49,8 @@ public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
 
 public enum NagNotificationConstants {
     public static let categoryIdentifier = "ADHOUSED_CHORE_NAG"
+    public static let timerCategoryIdentifier = "ADHOUSED_TIMER"
+    public static let actionExtendTimer = "ADHOUSED_ACTION_EXTEND_TIMER"
     public static let actionComplete = "ADHOUSED_ACTION_COMPLETE"
     public static let actionStart2MinTimer = "ADHOUSED_ACTION_START_2M"
     public static let actionSnooze2Hours = "ADHOUSED_ACTION_SNOOZE_2H"
@@ -338,14 +340,15 @@ public final class NagBudgetScheduler {
 
     private init() {}
 
-    private var canAccessNotificationCenter: Bool {
+    /// The notification center only exists inside an app or extension, not in unit tests.
+    static var canAccessNotificationCenter: Bool {
         guard Bundle.main.bundleIdentifier != nil else { return false }
         let path = Bundle.main.bundlePath
         return path.hasSuffix(".app") || path.hasSuffix(".appex")
     }
 
     public func registerInteractiveCategories() {
-        guard canAccessNotificationCenter else { return }
+        guard Self.canAccessNotificationCenter else { return }
         let center = UNUserNotificationCenter.current()
         let doneAction = UNNotificationAction(
             identifier: NagNotificationConstants.actionComplete,
@@ -374,11 +377,20 @@ public final class NagBudgetScheduler {
             intentIdentifiers: [],
             options: [.customDismissAction]
         )
-        center.setNotificationCategories([category])
+        let timerCategory = UNNotificationCategory(
+            identifier: NagNotificationConstants.timerCategoryIdentifier,
+            actions: [
+                UNNotificationAction(identifier: NagNotificationConstants.actionComplete, title: "Done", options: []),
+                UNNotificationAction(identifier: NagNotificationConstants.actionExtendTimer, title: "5 more minutes", options: [])
+            ],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category, timerCategory])
     }
 
     public func requestNotificationAuthorization() async -> Bool {
-        guard canAccessNotificationCenter else { return false }
+        guard Self.canAccessNotificationCenter else { return false }
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(
                 options: [.alert, .sound, .badge]
@@ -391,7 +403,7 @@ public final class NagBudgetScheduler {
     }
 
     public func applySchedule(slots: [PlannedNagSlot], now: Date = .now, calendar: Calendar = .current) async {
-        guard canAccessNotificationCenter else {
+        guard Self.canAccessNotificationCenter else {
             scheduledSlotCount = slots.count
             return
         }
@@ -436,7 +448,7 @@ public final class NagBudgetScheduler {
 
     /// Fires a live demonstration Time-Sensitive notification in 3 seconds so users can test Lock Screen actions immediately.
     public func scheduleTestPing(for task: ChoreTask) async {
-        guard canAccessNotificationCenter else { return }
+        guard Self.canAccessNotificationCenter else { return }
         registerInteractiveCategories()
         let content = UNMutableNotificationContent()
         content.title = "Persistent Ping Preview: \(task.title)"

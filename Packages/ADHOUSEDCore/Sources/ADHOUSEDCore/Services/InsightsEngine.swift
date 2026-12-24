@@ -47,6 +47,30 @@ public struct WeeklyWinsRecap: Equatable, Sendable {
 }
 
 public enum InsightsEngine {
+    /// Both kinds of insight for every chore, reading the history once.
+    public static func insights(
+        for tasks: [ChoreTask],
+        completions: [CompletionRecord],
+        deferrals: [DeferralEvent],
+        now: Date = .now
+    ) -> (learnedDurations: [UUID: LearnedDurationInsight], cadenceSuggestions: [UUID: AdaptiveCadenceSuggestion]) {
+        let completionsByChore = Dictionary(grouping: completions, by: \.taskID)
+        let deferralsByChore = Dictionary(grouping: deferrals, by: \.taskID)
+        var learnedDurations: [UUID: LearnedDurationInsight] = [:]
+        var cadenceSuggestions: [UUID: AdaptiveCadenceSuggestion] = [:]
+        for task in tasks {
+            let history = completionsByChore[task.id] ?? []
+            learnedDurations[task.id] = learnedDuration(for: task, completions: history)
+            cadenceSuggestions[task.id] = adaptiveCadence(
+                for: task,
+                completions: history,
+                deferrals: deferralsByChore[task.id] ?? [],
+                now: now
+            )
+        }
+        return (learnedDurations, cadenceSuggestions)
+    }
+
     /// Analyzes recent timed sprint completions for a chore and surfaces a gentler/more realistic estimate
     /// when the user's median time differs by at least 40% (and >= 2 min) from `task.estimatedMinutes`.
     public static func learnedDuration(
@@ -158,7 +182,7 @@ public enum InsightsEngine {
     ) -> WeeklyWinsRecap {
         let startOfToday = calendar.startOfDay(for: now)
         let sevenDaysAgo = calendar.date(byAdding: .day, value: -6, to: startOfToday) ?? now
-        let tasksByID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        let tasksByID = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         let weekRecords = completions.filter { $0.completedAt >= sevenDaysAgo }
         let totalWins = weekRecords.count

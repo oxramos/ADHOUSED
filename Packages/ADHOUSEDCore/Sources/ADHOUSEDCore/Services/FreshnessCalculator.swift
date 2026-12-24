@@ -429,38 +429,55 @@ public enum FreshnessCalculator {
             }
     }
 
-    /// Sorts tasks from highest urgency / lowest freshness to freshest.
+    /// Active chores with their freshness, most pressing first.
     public static func sortedByUrgency(
         tasks: [ChoreTask],
         forMemberID memberID: UUID?,
         now: Date = .now,
         calendar: Calendar = .current
     ) -> [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
-        let active = tasks.filter { !$0.isArchived }
-        let paired = active.map { ($0, snapshot(for: $0, now: now, calendar: calendar)) }
+        let pairs = tasks
+            .filter { !$0.isArchived }
+            .map { (task: $0, snapshot: snapshot(for: $0, now: now, calendar: calendar)) }
+        return sortedByUrgency(pairs, forMemberID: memberID, now: now)
+    }
 
-        return paired.sorted { lhs, rhs in
-            // Keep active undo-grace items pinned right where the user tapped so inline Undo stays visible!
-            let lhsUndo = lhs.0.hasActiveUndoGraceWindow(at: now)
-            let rhsUndo = rhs.0.hasActiveUndoGraceWindow(at: now)
-            if lhsUndo != rhsUndo { return lhsUndo }
+    public static func sortedByUrgency(
+        _ pairs: [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)],
+        forMemberID memberID: UUID?,
+        now: Date = .now
+    ) -> [(task: ChoreTask, snapshot: TaskFreshnessSnapshot)] {
+        pairs
+            .map { (pair: $0, key: UrgencyKey(task: $0.task, snapshot: $0.snapshot, memberID: memberID, now: now)) }
+            .sorted { $0.key < $1.key }
+            .map(\.pair)
+    }
 
-            // Actionable for current member beats someone else's chore
-            let lhsMine = lhs.0.isActionable(forMemberID: memberID, at: now)
-            let rhsMine = rhs.0.isActionable(forMemberID: memberID, at: now)
-            if lhs.1.isActionableToday != rhs.1.isActionableToday {
-                return lhs.1.isActionableToday
-            }
-            if lhs.1.isActionableToday && lhsMine != rhsMine {
-                return lhsMine
-            }
-            if lhs.1.stage != rhs.1.stage {
-                return lhs.1.stage < rhs.1.stage
-            }
-            if abs(lhs.1.rawFreshnessRatio - rhs.1.rawFreshnessRatio) > 0.001 {
-                return lhs.1.rawFreshnessRatio < rhs.1.rawFreshnessRatio
-            }
-            return lhs.0.estimatedMinutes < rhs.0.estimatedMinutes
+    /// Reads each chore once and compares plain values, so sorting is fast and the order never flickers between equals.
+    private struct UrgencyKey: Comparable {
+        /// Chores just completed from a widget stay on top while they can be undone.
+        let isSettled: Int
+        let isNotDue: Int
+        let isForSomeoneElse: Int
+        let stage: FreshnessStage
+        let freshness: Int
+        let minutes: Int
+        let title: String
+
+        init(task: ChoreTask, snapshot: TaskFreshnessSnapshot, memberID: UUID?, now: Date) {
+            isSettled = task.hasActiveUndoGraceWindow(at: now) ? 0 : 1
+            isNotDue = snapshot.isActionableToday ? 0 : 1
+            isForSomeoneElse = snapshot.isActionableToday && !task.isActionable(forMemberID: memberID, at: now) ? 1 : 0
+            stage = snapshot.stage
+            freshness = Int((max(-1000, min(1000, snapshot.rawFreshnessRatio)) * 1000).rounded())
+            minutes = task.estimatedMinutes
+            title = task.title
+        }
+
+        static func < (lhs: UrgencyKey, rhs: UrgencyKey) -> Bool {
+            let left = (lhs.isSettled, lhs.isNotDue, lhs.isForSomeoneElse, lhs.stage, lhs.freshness, lhs.minutes)
+            let right = (rhs.isSettled, rhs.isNotDue, rhs.isForSomeoneElse, rhs.stage, rhs.freshness, rhs.minutes)
+            return left == right ? lhs.title < rhs.title : left < right
         }
     }
 
