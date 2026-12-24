@@ -9,26 +9,14 @@ set -euo pipefail
 
 APP_PATH="${1:?path to the built .app}"
 OUTPUT_DIR="${2:?output folder}"
-DEVICE_NAME="${SCREENSHOT_DEVICE:-iPhone 18 Pro}"
 BUNDLE_ID="com.oxramos.adhoused"
-SCENARIOS="$(cd "$(dirname "$0")" && pwd)/screenshot-scenarios.txt"
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+SCENARIOS="$SCRIPTS/screenshot-scenarios.txt"
 
 mkdir -p "$OUTPUT_DIR"
 
-UDID="$(xcrun simctl list devices available -j | /usr/bin/python3 -c '
-import json, sys
-name = sys.argv[1]
-runtimes = json.load(sys.stdin)["devices"]
-for runtime in sorted(runtimes, reverse=True):
-    for device in runtimes[runtime]:
-        if device["name"] == name:
-            print(device["udid"])
-            sys.exit(0)
-sys.exit("No available simulator named " + name)
-' "$DEVICE_NAME")"
-
-echo "Using $DEVICE_NAME ($UDID)"
-xcrun simctl boot "$UDID" 2>/dev/null || true
+UDID="$("$SCRIPTS/simulator.sh")"
+echo "Using $UDID"
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl status_bar "$UDID" override \
   --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
@@ -47,5 +35,5 @@ while IFS='|' read -r raw_name raw_args raw_size; do
   xcrun simctl io "$UDID" screenshot "$OUTPUT_DIR/$name.png" </dev/null
 done < "$SCENARIOS"
 
-xcrun simctl shutdown "$UDID" || true
+xcrun simctl ui "$UDID" content_size large
 ls -la "$OUTPUT_DIR"

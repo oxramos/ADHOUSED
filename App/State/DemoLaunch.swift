@@ -140,7 +140,7 @@ enum DemoHousehold {
     static func fill(_ context: ModelContext, overdue: Bool, allDone: Bool, now: Date = .now) {
         let household = Household(name: "Our place", createdAt: now, updatedAt: now)
         context.insert(household)
-        let people = [("Oscar", "🦊", "#3E9B6C"), ("Sam", "🦦", "#3B66FF")].enumerated().map { index, person in
+        let people = [("Alex", "🦊", "#3E9B6C"), ("Sam", "🦦", "#3B66FF")].enumerated().map { index, person in
             HouseholdMember(
                 householdID: household.id,
                 displayName: person.0,
