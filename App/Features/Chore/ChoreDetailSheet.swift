@@ -77,7 +77,7 @@ private struct ChoreDetails: View {
             ChoreDetailHeader(item: item, home: home)
             ChoreDetailActions(item: item, home: home)
         }
-        ChoreStepsSection(steps: item.chore.timerSteps) { openEditor(.steps) }
+        ChoreStepsSection(chore: item.chore, home: home) { openEditor(.steps) }
         ChoreSetupSection(item: item, home: home, openEditor: openEditor)
         ChoreHistorySection(chore: item.chore, home: home)
     }

@@ -7,7 +7,8 @@ import SwiftData
 ///
 ///     --demo-household --theme-quattro --open-chore
 ///
-/// `--demo-household` replaces whatever is in the simulator's store.
+/// `--demo-household` replaces whatever is in the simulator's store. `--chore=shower` picks another chore than the
+/// dishwasher for the arguments that open one.
 @MainActor
 enum DemoLaunch {
     static func apply(_ arguments: [String]) {
@@ -44,7 +45,8 @@ enum DemoLaunch {
         if has("--tab-home") { session.selectedTab = .home }
         if has("--tab-wins") { session.selectedTab = .wins }
 
-        let firstChore = DemoHousehold.featuredChore(in: context)
+        let name = arguments.first { $0.hasPrefix("--chore=") }?.dropFirst("--chore=".count) ?? "dishwasher"
+        let chore = DemoHousehold.chore(named: String(name), in: context)
         if has("--open-room") { RouteInbox.shared.open(.room(.kitchen)) }
         if has("--open-add") { RouteInbox.shared.open(.addChore(text: "Vacuum the stairs every week 15 min")) }
         if has("--open-choose") { RouteInbox.shared.open(.helpMeChoose) }
@@ -56,13 +58,23 @@ enum DemoLaunch {
         for page in SettingsPage.allCases where has("--open-settings-\(page.rawValue)") {
             RouteInbox.shared.open(.settings(page))
         }
-        if let firstChore {
-            if has("--open-chore") { RouteInbox.shared.open(.chore(firstChore.id)) }
-            if has("--open-editor") { session.sheet = .editChore(firstChore) }
-            if has("--open-not-today") { session.sheet = .notToday(firstChore) }
-            if has("--timer") { FocusTimerController.shared.start(firstChore, minutes: 5) }
-            if has("--open-timer") { RouteInbox.shared.open(.startTimer(choreID: firstChore.id, minutes: 5)) }
+        if let chore {
+            if has("--open-chore") { RouteInbox.shared.open(.chore(chore.id)) }
+            if has("--open-editor") { session.sheet = .editChore(chore) }
+            if has("--open-not-today") { session.sheet = .notToday(chore) }
+            if has("--timer") { FocusTimerController.shared.start(chore, minutes: 5) }
+            if has("--open-timer") { RouteInbox.shared.open(.startTimer(choreID: chore.id, minutes: 5)) }
         }
+    }
+
+    /// Stands in for Apple Intelligence, which the simulators on a build machine don't have.
+    static let hasStepWriter = ProcessInfo.processInfo.arguments.contains("--step-writer")
+
+    static func writeSteps(for request: SmallStepsRequest) async throws -> [String] {
+        try await Task.sleep(for: .seconds(1.5))
+        return request.stepTooBig == nil
+            ? ["Get the sponge from under the sink", "Wet the walls", "Scrub one wall", "Rinse from top to bottom"]
+            : ["Do the part at eye level", "Do the rest"]
     }
 
     /// The page of the gallery to show instead of the app, such as `--gallery-widgets`.
@@ -114,10 +126,10 @@ enum DemoHousehold {
         try? context.save()
     }
 
-    /// The chore opened by the `--open-chore`, `--open-editor` and timer arguments.
-    static func featuredChore(in context: ModelContext) -> ChoreTask? {
-        let title = "Load the dishwasher"
-        return try? context.fetch(FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.title == title })).first
+    /// - Parameter name: A part of the chore's title.
+    static func chore(named name: String, in context: ModelContext) -> ChoreTask? {
+        let match = #Predicate<ChoreTask> { $0.title.localizedStandardContains(name) }
+        return try? context.fetch(FetchDescriptor(predicate: match)).first
     }
 
     private struct Sample {

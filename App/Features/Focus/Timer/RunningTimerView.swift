@@ -2,11 +2,13 @@ import ADHOUSEDCore
 import SwiftUI
 
 /// The countdown: a disk to see the time, the steps to do, and the controls.
-struct RunningTimerView: View {
+struct RunningTimerView<StepHelp: View>: View {
     let timer: FocusTimerSession
     @Binding var hidesNumbers: Bool
     let onDone: () -> Void
     let onPartlyDone: () -> Void
+    /// What can be done about a chore that has no steps yet.
+    @ViewBuilder let stepHelp: StepHelp
     @Environment(FocusTimerController.self) private var controller
     @Environment(ADHOUSEDPreferences.self) private var preferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,7 +30,7 @@ struct RunningTimerView: View {
         return ScrollView {
             VStack(spacing: 14) {
                 TimerFace(timer: timer, now: now, hidesNumbers: $hidesNumbers)
-                TimerChore(timer: timer) { index in
+                TimerChore(timer: timer, stepHelp: stepHelp) { index in
                     HapticsEngine.shared.playMechanicalTap()
                     withAnimation(.snappy) { _ = controller.toggleStep(at: index) }
                 }
@@ -52,11 +54,11 @@ struct RunningTimerView: View {
         .sensoryFeedback(trigger: isTimeUp) {
             isTimeUp && preferences.hapticsEnabled ? .success : nil
         }
-        .keepsScreenAwake(!timer.isPaused && now < timer.endsAt.addingTimeInterval(Self.graceSeconds))
+        .keepsScreenAwake(!timer.isPaused && now < timer.endsAt.addingTimeInterval(graceSeconds))
     }
 
     /// How long the screen stays on after time is up, long enough to walk back to the phone.
-    private static let graceSeconds: TimeInterval = 5 * 60
+    private var graceSeconds: TimeInterval { 5 * 60 }
 
     private func togglePause() {
         HapticsEngine.shared.playMechanicalTap()
@@ -153,8 +155,9 @@ private struct TimeUpMessage: View {
 }
 
 /// What the timer is for. Without steps the title is all there is, so it gets the room.
-private struct TimerChore: View {
+private struct TimerChore<StepHelp: View>: View {
     let timer: FocusTimerSession
+    let stepHelp: StepHelp
     let onToggleStep: (Int) -> Void
     @Environment(\.adhousedTheme) private var theme
 
@@ -170,6 +173,7 @@ private struct TimerChore: View {
             if !timer.steps.isEmpty {
                 TimerStepList(timer: timer, onToggle: onToggleStep)
             }
+            stepHelp
         }
         .padding(.top, 8)
     }

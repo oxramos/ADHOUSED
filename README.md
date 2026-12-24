@@ -12,6 +12,8 @@ Native iOS app and widgets for iPhone, iOS 26.1 and later. Everything stays on y
 
 **Focus timer.** A colored disk that shrinks, with the chore's small steps next to it. It keeps running above the tab bar, on the Lock Screen and in the Dynamic Island. When time is up it asks whether you're done, did some of it, or want five more minutes.
 
+**Small steps.** When a chore is hard to begin, one tap breaks it into steps small enough to just start. That's Apple Intelligence on the iPhone itself, so nothing is sent anywhere. On iPhones without it, you write the steps yourself.
+
 **Rooms.** Every chore has a ring that empties as it gets closer to being due, and every room shows how it's doing overall.
 
 **Wins.** What got done this week and month, in charts and in plain numbers. No scores to lose.

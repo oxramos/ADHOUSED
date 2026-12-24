@@ -3,11 +3,13 @@ import SwiftUI
 
 /// The first step large, because beginning is the hard part, and the rest as a numbered list.
 struct ChoreStepsSection: View {
-    let steps: [String]
+    let chore: ChoreTask
+    let home: HouseholdSnapshot
     let addFirstStep: () -> Void
     @Environment(\.adhousedTheme) private var theme
 
     var body: some View {
+        let steps = chore.timerSteps
         SettingsSection("How to start") {
             if let first = steps.first {
                 VStack(spacing: 10) {
@@ -31,6 +33,7 @@ struct ChoreStepsSection: View {
                     )
                 }
             }
+            ChoreStepHelp(chore: chore, home: home)
         }
     }
 }

@@ -45,7 +45,9 @@ struct FocusTimerScreen: View {
                 hidesNumbers: $hidesNumbers,
                 onDone: { finish(isPartial: false) },
                 onPartlyDone: { finish(isPartial: true) }
-            )
+            ) {
+                if let chore { ChoreStepHelp(chore: chore, home: home) }
+            }
             .transition(.opacity)
         }
     }

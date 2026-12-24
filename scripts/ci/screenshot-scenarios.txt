@@ -45,3 +45,5 @@
 44-activities-quiet    | --demo-household --theme-quiet --light-mode --gallery-activities
 45-activities-gruvbox  | --demo-household --theme-gruvbox --dark-mode --gallery-activities
 46-islands             | --demo-household --theme-quiet --light-mode --gallery-islands
+47-timer-without-steps | --demo-household --theme-quiet --light-mode --open-timer --chore=shower --step-writer
+48-chore-without-steps | --demo-household --theme-kanagawa --dark-mode --open-chore --chore=shower --step-writer
