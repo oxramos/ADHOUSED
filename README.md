@@ -4,6 +4,17 @@ A chore app for homes with ADHD in them. It remembers what needs doing, shows on
 
 Native iOS app and widgets for iPhone, iOS 26.1 and later. Everything stays on your iPhone, unless you share your home with others through iCloud.
 
+<p align="center">
+  <img src="docs/screenshots/today.jpg" width="24%" alt="Today, with one chore up next and three more below it">
+  <img src="docs/screenshots/timer.jpg" width="24%" alt="The focus timer, a disk that shrinks above the steps of a chore">
+  <img src="docs/screenshots/rooms.jpg" width="24%" alt="The Home tab with a tile for every room">
+  <img src="docs/screenshots/wins.jpg" width="24%" alt="The Wins tab with a chart of the week">
+  <img src="docs/screenshots/live-activities.jpg" width="24%" alt="Live Activities for today and for a timer">
+  <img src="docs/screenshots/widgets.jpg" width="24%" alt="Widgets for the Home Screen">
+  <img src="docs/screenshots/today-quattro.jpg" width="24%" alt="Today in a dark terminal theme">
+  <img src="docs/screenshots/timer-cyberpunk.jpg" width="24%" alt="The focus timer in the Cyberpunk theme">
+</p>
+
 ## What it does
 
 **Today.** One chore at a time, with a button to finish it and a button to just start for a few minutes. "Something else", "Not today" and "Help me choose" are always one tap away. If the day has too much in it, a short check-in keeps only what fits. Everything can be undone.
