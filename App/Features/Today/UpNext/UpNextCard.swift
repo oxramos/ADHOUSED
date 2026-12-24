@@ -83,6 +83,8 @@ private struct UpNextTitle: View {
         }
         .buttonStyle(.pressableRow)
         .accessibilityHint("Shows details")
+        .accessibilityInputLabels([item.chore.title])
+        .accessibilityIdentifier("up-next")
     }
 
     private var dialAndWords: some View {

@@ -30,6 +30,7 @@ struct ChoreRow: View {
             }
             .buttonStyle(.pressableRow)
             .accessibilityHint("Shows details")
+            .accessibilityInputLabels([item.chore.title])
 
             CheckCircleButton(
                 choreTitle: item.chore.title,

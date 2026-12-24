@@ -29,13 +29,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return configuration
     }
 
-    /// CloudKit announces that someone in the home changed something. The system may suspend the app again as soon as
-    /// this returns, so it waits until reminders and the Lock Screen know about the change.
+    /// CloudKit announces that someone in the home changed something. The system may suspend the app again as soon as it
+    /// hears back, so that waits until reminders and the Lock Screen know about the change.
     func application(
         _ application: UIApplication,
-        didReceiveRemoteNotification userInfo: [AnyHashable: Any]
-    ) async -> UIBackgroundFetchResult {
-        guard CKNotification(fromRemoteNotificationDictionary: userInfo) != nil else { return .noData }
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard CKNotification(fromRemoteNotificationDictionary: userInfo) != nil else {
+            completionHandler(.noData)
+            return
+        }
+        Task { completionHandler(await fetchChanges()) }
+    }
+
+    private func fetchChanges() async -> UIBackgroundFetchResult {
         do {
             let context = try IntentHome.open()
             try await HouseholdCloudSyncService.shared.syncWithCloud(in: context)

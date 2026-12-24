@@ -1,4 +1,5 @@
 import ADHOUSEDCore
+import Foundation
 import SwiftData
 
 extension AppSession {

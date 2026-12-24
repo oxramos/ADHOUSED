@@ -1,0 +1,59 @@
+import XCTest
+
+/// Uses the app from outside: from the Lock Screen and the Dynamic Island.
+final class LockScreenTests: AppTestCase {
+    private lazy var system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    func testTimerOnTheLockScreen() throws {
+        launch("--open-timer")
+        XCTAssertTrue(app.buttons["Time left"].waitForExistence(timeout: 10), "The timer didn't open")
+
+        XCUIDevice.shared.press(.home)
+        pause()
+        try takePicture(named: "ui-island-timer")
+        openIsland()
+        try takePicture(named: "ui-island-timer-open")
+
+        lockAndWake()
+        XCTAssertTrue(system.buttons["Done"].waitForExistence(timeout: 10), "The timer isn't on the Lock Screen")
+        try takePicture(named: "ui-lock-screen-timer")
+    }
+
+    func testFinishingAChoreFromTheLockScreen() throws {
+        launch()
+        _ = try waitForChoreUpNext()
+
+        lockAndWake()
+        let done = system.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "Today isn't on the Lock Screen")
+        try takePicture(named: "ui-lock-screen-today")
+
+        done.tap()
+        XCTAssertTrue(system.buttons["Undo"].firstMatch.waitForExistence(timeout: 10), "Nothing was finished")
+        try takePicture(named: "ui-lock-screen-today-done")
+    }
+
+    // MARK: - The iPhone itself
+
+    /// Locks the iPhone and lights up its screen again, without unlocking it.
+    private func lockAndWake() {
+        let button = NSSelectorFromString("pressLockButton")
+        XCUIDevice.shared.perform(button)
+        pause()
+        XCUIDevice.shared.perform(button)
+        pause()
+        // iOS asks this once for each app.
+        let allow = system.buttons["Allow"].firstMatch
+        if allow.exists { allow.tap() }
+    }
+
+    private func openIsland() {
+        system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).press(forDuration: 1)
+        pause()
+    }
+
+    /// Gives an animation of the system time to end.
+    private func pause() {
+        RunLoop.current.run(until: .now.addingTimeInterval(1.5))
+    }
+}
