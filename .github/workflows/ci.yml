@@ -22,7 +22,7 @@ jobs:
   app:
     name: Build and test
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
       - name: Toolchain
@@ -48,6 +48,10 @@ jobs:
           grep -q "BUILD SUCCEEDED" xcodebuild.log
       - name: Capture screenshots
         run: scripts/ci/screenshots.sh build/DerivedData/Build/Products/Debug-iphonesimulator/ADHOUSED.app build/screenshots
+      # Lets reviewers who can read logs but not artifacts rebuild the pictures.
+      - name: Print screenshot previews
+        if: always()
+        run: scripts/ci/print-previews.sh build/screenshots
       - name: Tap through the app
         if: always() && steps.build.outcome == 'success'
         env:
@@ -68,10 +72,9 @@ jobs:
           path: build/screenshots
           if-no-files-found: ignore
           retention-days: 14
-      # Lets reviewers who can read logs but not artifacts rebuild the pictures.
-      - name: Print screenshot previews
+      - name: Print previews of the tests' pictures
         if: always()
-        run: scripts/ci/print-previews.sh build/screenshots
+        run: scripts/ci/print-previews.sh build/screenshots ui-
       - name: Test the core package
         if: always()
         run: swift test --package-path Packages/ADHOUSEDCore

@@ -22,17 +22,24 @@ xcrun simctl status_bar "$UDID" override \
   --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 xcrun simctl install "$UDID" "$APP_PATH"
 
+xcrun simctl ui "$UDID" content_size large
+current_size=large
 while IFS='|' read -r raw_name raw_args raw_size; do
   name="$(echo "$raw_name" | xargs)"
   [[ -z "$name" || "$name" == \#* ]] && continue
   size="$(echo "${raw_size:-}" | xargs)"
+  size="${size:-large}"
   read -r -a args <<< "$raw_args"
 
-  xcrun simctl ui "$UDID" content_size "${size:-large}"
-  xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
-  xcrun simctl launch "$UDID" "$BUNDLE_ID" ${args[@]+"${args[@]}"} </dev/null
+  # Every command to the simulator takes seconds on a busy machine.
+  if [[ "$size" != "$current_size" ]]; then
+    xcrun simctl ui "$UDID" content_size "$size"
+    current_size="$size"
+  fi
+  xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" ${args[@]+"${args[@]}"} </dev/null
   sleep "${SCREENSHOT_SETTLE_SECONDS:-4}"
   xcrun simctl io "$UDID" screenshot "$OUTPUT_DIR/$name.png" </dev/null
+  echo "$(date +%T) $name"
 done < "$SCENARIOS"
 
 xcrun simctl ui "$UDID" content_size large
