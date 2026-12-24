@@ -1,84 +1,91 @@
 # ADHOUSED
 
-**ADHD-Tailored Household Management & Executive-Functioning App for iOS**
+A chore app for homes with ADHD in them. It remembers what needs doing, shows one thing to start with, and never keeps score of what you didn't get to.
 
-ADHOUSED is a native iOS (`Swift 6` / `SwiftUI` / `SwiftData` / `WidgetKit` / `ActivityKit` / `AlarmKit`) household chore tracker designed specifically around ADHD executive functioning, visual salience, zero-guilt recovery, and relentless-until-resolved reminders.
+Native iOS app and widgets for iPhone, iOS 26.1 and later. Everything stays on your iPhone, unless you share your home with others through iCloud.
 
----
+## What it does
 
-## Core Features
+**Today.** One chore at a time, with a button to finish it and a button to just start for a few minutes. "Something else", "Not today" and "Help me choose" are always one tap away. If the day has too much in it, a short check-in keeps only what fits. Everything can be undone.
 
-### 1. Relentless-Until-Resolved Escalating Reminders
-- **Persistent Nagging Cadences**: Single dismissals never silently bury a due task. Choose per-task reminder cadences (**Gentle** `4h`, **Standard** `90m`, **Relentless** `30m`, or **Custom** `15m–240m`) strictly within your configured **Awake Window** (e.g., `09:00–22:00`).
-- **4-Stage Escalation Ladder**: Progresses automatically from passive awareness → standard chimes → **Time Sensitive** breakthrough notifications → optional **System Alarm (`AlarmKit`)** for hard real-world cutoffs (like trash night or pet medication).
-- **56-Slot Rolling Notification Planner**: Deterministically packs iOS's 64-notification ceiling with an 8-slot reserve for Live Activities and Undo timers, replenishing automatically on every app open or widget tap.
-- **Vacation & Break Mode (`From Date & Time → Until Date & Time`)**: Designate any start and end Date & Time (or 1-tap presets like **🏡 Countryside Weekend**, **⛺ 3-Day Trip**, **🌴 7-Day Vacation**, **🌙 Rest of Today**, or **☕ 3 Hours**) to pause chores and silence all persistent notifications, Lock Screen Live Activities, and Cutoff Alarms while away—with automatic chore freshness decay freeze so you never return from a trip to a wall of overdue chores.
+**Quick add.** Type "Vacuum the stairs every week 15 min" and press Return. The app works out the room, the icon, the rhythm and the length, and the field is ready for the next one. There's also a catalog of common chores, room by room.
 
-### 2. 1-Tap Home Screen, Lock Screen & StandBy Widgets (`AppIntents`)
-- **Zero-App-Open Completion**: Interactive `Button(intent: CompleteTaskIntent(...))` widgets across `systemSmall`, `systemMedium`, `systemLarge`, `accessoryRectangular`, and `accessoryCircular` families.
-- **8-Second Undo Grace Window**: Completing any task from the app or widget flips the card into an 8-second `Undo` state before committing—eliminating accidental-tap anxiety on the Lock Screen.
+**Focus timer.** A colored disk that shrinks, with the chore's small steps next to it. It keeps running above the tab bar, on the Lock Screen and in the Dynamic Island. When time is up it asks whether you're done, did some of it, or want five more minutes.
 
-### 3. Anti-Shame Rolling Recurrence, Flexible "When Able" & Shared Household Turns
-- **Rolling Intervals (`X days after last done`)**: Completing a task resets its freshness battery to `100%` from *right now*—never punishing you with a stacked backlog of missed calendar occurrences.
-- **Flexible "When Able" (`Up for Grabs`)**: Zero-guilt chores that never become overdue, support 1-tap `"I'll Take It"` claiming with weekly auto-return, and use optional gentle weekly summary pings or stay completely silent.
-- **Fixed Calendar Schedules (`Specific weekdays`)**: Supports hard municipal or weekly cutoffs (`Mon`–`Sun`).
-- **Fair-Play Alternating Turns**: Supports Solo or Shared Household mode (`My Turn` / `Partner's Turn` / `Anyone`) with automatic turn rotation on completion and clean rollback on Undo.
-- **Anti-Avalanche Starter Catalog**: Room-by-room onboarding automatically staggers Day-1 due dates so you never start with more than 2 tasks due today.
+**Rooms.** Every chore has a ring that empties as it gets closer to being due, and every room shows how it's doing overall.
 
-### 4. 21-Preset Multi-Family Visual Theme Engine & Five Cognitive Scaffolds
-Includes **21 complete visual presets** across **4 aesthetic families** (`Signature | Auto | Light | Dark`) with per-theme custom color/geometry/font overrides and bundled Omarchy Display + JetBrains Mono typography, synchronized across both the main app and WidgetKit extensions:
-- **ADHOUSED Originals**:
-  - *Warm Tactile Bento* (Cozy Oat & Terracotta / Warm Espresso OLED)
-  - *Chunky Neo-Brutalist Pop* (High-Salience Cream & Ink / Neon Arcade OLED)
-- **Omarchy Quattro OS 4.x (`SF Mono` HUD + `45°` Dual-Gradient Focus Rings)**:
-  - *Omarchy Quattro* (Tokyo-Night Obsidian `#1A1B26` & Daylight Paper `#F4F4F6`)
-  - *Omarchy Cyberpunk* (Deep Void `#0D0221`, Neon Magenta `#FF0055` & Cyber Cyan `#00F0FF`)
-  - *Omarchy Amber Wave & Sunflower* (Warm Charcoal `#1C1917` & Cream `#FFFBEB`)
-  - *Omarchy Solar Flare* (Obsidian `#090D16`, Tangerine `#FF6B00` & Crimson `#EF4444`)
-- **Quattro Minimal & Botanical**:
-  - *Omarchy Everforest* (Woodland Bark `#232A2E` & Botanical Sage Mist `#EAEFE6`)
-  - *Quattro Minimal & Mist* (Zero-Saturation Monochrome Slate `#1E1E24` & Cool Alabaster `#F0F4F8`)
-  - *Quattro Ash & Desert Sun* (Warm Stone `#262626` & Sand Parchment `#FDF6E3`)
+**Wins.** What got done this week and month, in charts and in plain numbers. No scores to lose.
 
-**Built-in ADHD Cognitive Scaffolds**:
-1. **Freshness Battery Depletion Bars** (`100% → 0%`) replacing abstract date math
-2. **Bionic / Salient Word-Stem Highlighting** (`SalientText`)
-3. **Energy & Activation Cost Badges** (`⚡ 2m · Low Energy`, `🔋 10m · Medium`, `🔥 20m+ · Deep Focus`) + *"Low Energy Mode"* 1-tap filter
-4. **Beat-the-Clock Micro-Sprint Timer** (`2m` / `5m` / `10m` / `15m`) with Live Activity & Dynamic Island ring
-5. **Dual Layout Modes**: *Today Spotlight + Room Cards* (capped at Max 3 Focus items) or *Visual Battery Stream*
+**Reminders.** Each chore gets one of three styles:
 
----
+| Style | What happens |
+| --- | --- |
+| Gentle | A notification now and then until it's done |
+| Sticky | Stays on the Lock Screen until it's done |
+| Alarm | Rings a real alarm at a time you pick if it still isn't done |
 
-## Project Architecture
+Reminders keep to your daytime hours, make way for a Focus, and stop during a break.
+
+**Chores that fit real life.** The clock can start over each time a chore is done, follow set days, or wait for whenever you have time. After a trip or a rough patch, chores carry on without a pile waiting for you.
+
+**Outside the app.**
+
+- Live Activities on the Lock Screen and in the Dynamic Island for today, the timer and alarms
+- Two widgets for the Home Screen, Lock Screen and StandBy, with checks to tap
+- Four buttons for Control Center, the Lock Screen and the Action button
+- Siri, Shortcuts and Spotlight: "Add a chore in ADHOUSED", "What's next in ADHOUSED"
+- A Focus filter that decides which reminders may come through
+
+**Sharing a home.** Everyone sees the same chores on their own iPhone, through iCloud. Chores can belong to one person, take turns, or go to whoever gets there first.
+
+**Looks.** 21 themes from quiet linen to a terminal, each in light and dark, with your own colors, icon styles, app icons and larger type if you like.
+
+**Accessibility.** VoiceOver, Voice Control, Switch Control, the largest text sizes, Reduce Motion, Increase Contrast and bold text are part of every screen. Each one goes through Apple's accessibility audit with every push.
+
+## How it's built
 
 ```text
-ADHOUSED/
-├── ADHOUSED.xcodeproj/          # Native Xcode 26+ project (App + Widget Extension targets)
-├── Config/
-│   ├── Signing.xcconfig         # Centralized Bundle ID, App Group & Team ID configuration
-│   └── ExportOptions-AppStore.plist
-├── App/                         # Main iOS application target (SwiftUI)
-│   ├── ADHOUSEDApp.swift
-│   ├── State/AppSessionViewModel.swift
-│   └── Views/                   # Dashboard, Spotlight, Battery Stream, Sprint Timer, Settings
-├── Widgets/                     # WidgetKit + ActivityKit Live Activities extension
-│   ├── ADHOUSEDFocusWidget.swift
-│   └── ChoreLiveActivities.swift
-├── Packages/
-│   └── ADHOUSEDCore/            # Shared Swift 6 domain package (Models, Engines, Intents, Theme, Tests)
-└── scripts/
-    └── deploy.sh                # 1-command physical iPhone install & TestFlight upload script
+App/                      The app
+  Shell/                  Tabs, sheets, links, undo, notifications, Siri shortcuts
+  State/                  What the screens show: AppSession and HouseholdSnapshot
+  Features/               One folder per screen
+  Components/             Rows and cards that several screens use
+Widgets/                  Widgets, controls and Live Activities
+UITests/                  Taps through the app, the Lock Screen and an accessibility audit
+Packages/ADHOUSEDCore/    Everything the app and its widgets share
+  Models/                 What's stored (SwiftData)
+  Services/               Finishing, putting off, planning the day, insights
+  Services/Sync/          Sharing a home through CloudKit
+  Reminders/              Notifications, alarms and the Today Live Activity
+  Focus/                  The timer
+  Glance/                 What widgets and Live Activities show
+  Intents/                Actions for Siri, widgets and controls
+  DesignSystem/           Themes, type, icons and shared views
 ```
 
-## Building & Running
+The core package also builds and tests on a Mac, without a simulator.
 
-### Run Unit Tests
+## Working on it
+
+You need Xcode 27.2 or later. Signing is set up in `Config/Signing.xcconfig`.
+
 ```bash
-swift test --package-path Packages/ADHOUSEDCore
+swift test --package-path Packages/ADHOUSEDCore   # Unit tests
+./scripts/deploy.sh device                        # Install on a connected iPhone
+./scripts/deploy.sh testflight                    # Upload a build to TestFlight
 ```
 
-### Deploy to Physical iPhone or TestFlight
-```bash
-./scripts/deploy.sh device       # Build, sign & install to connected iPhone
-./scripts/deploy.sh testflight   # Archive & upload Release build to App Store Connect
+Debug builds understand launch arguments that put the app in a known state. They replace the simulator's data with a demo home:
+
+```text
+--demo-household --theme-quattro --dark-mode --open-timer
+--demo-household --theme-quiet --gallery-widgets
 ```
+
+`App/State/DemoLaunch.swift` has the full list.
+
+Every push builds the app on GitHub, runs all tests, taps through the app in a simulator, and takes a screenshot of every line in `scripts/ci/screenshot-scenarios.txt`. The pictures are attached to the run as "screenshots".
+
+### Before a release
+
+Version 2.0 stores two new kinds of records in iCloud, so finished chores reach the other iPhones in a shared home. Before the first TestFlight or App Store build, open the [CloudKit Console](https://icloud.developer.apple.com), choose the container `iCloud.com.oxramos.adhoused`, and deploy the schema changes to production. Until then chores still sync, but their history doesn't.

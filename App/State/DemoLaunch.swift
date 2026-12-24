@@ -31,6 +31,8 @@ enum DemoLaunch {
         }
         if has("--demo-household") {
             DemoHousehold.fill(context, overdue: has("--demo-overdue"), allDone: has("--demo-all-done"))
+            // Outside a home's daytime hours nothing is on the Lock Screen, and tests run at any hour.
+            if has("--around-the-clock") { DemoHousehold.stayAwake(in: context) }
         }
 
         for (flag, preset) in themes where has(flag) { preferences.themePreset = preset }
@@ -102,6 +104,13 @@ enum DemoHousehold {
         try? context.delete(model: ChoreTask.self)
         try? context.delete(model: HouseholdMember.self)
         try? context.delete(model: Household.self)
+        try? context.save()
+    }
+
+    static func stayAwake(in context: ModelContext) {
+        guard let household = try? context.fetch(FetchDescriptor<Household>()).first else { return }
+        household.awakeStartMinutes = 0
+        household.awakeEndMinutes = TimeOfDay.latest
         try? context.save()
     }
 

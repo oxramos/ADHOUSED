@@ -20,7 +20,7 @@ final class LockScreenTests: AppTestCase {
     }
 
     func testFinishingAChoreFromTheLockScreen() throws {
-        launch()
+        launch("--around-the-clock")
         _ = try waitForChoreUpNext()
 
         lockAndWake()
