@@ -84,8 +84,14 @@ public final class FocusTimerController {
     /// Drops a timer whose chore was deleted or archived, and follows a rename.
     public func reconcile(in context: ModelContext) {
         guard var current = session else { return }
-        let choreID = current.taskID
-        let match = try? context.fetch(FetchDescriptor<ChoreTask>(predicate: #Predicate { $0.id == choreID })).first
+        let match: ChoreTask?
+        do {
+            try SharedStore.shared.refuseStandIn(context)
+            match = try TaskActionService.chore(current.taskID, in: context)
+        } catch {
+            // A database that can't be read says nothing about the chore, so the timer runs on.
+            return
+        }
         guard let chore = match, !chore.isArchived else {
             cancel()
             return

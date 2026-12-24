@@ -1056,6 +1056,8 @@ public final class CompletionRecord {
     public var previousClaimedExpiresAt: Date? = nil
     public var previousDeferralCount: Int = 0
     public var previousFreshnessAnchorDate: Date? = nil
+    /// Added in 2.0. `nil` for older entries, which didn't remember a pause.
+    public var previousPausedUntil: Date? = nil
     public var sprintSecondsElapsed: Int?
     public var isPartial: Bool = false
 
@@ -1073,6 +1075,7 @@ public final class CompletionRecord {
         previousClaimedExpiresAt: Date? = nil,
         previousDeferralCount: Int = 0,
         previousFreshnessAnchorDate: Date? = nil,
+        previousPausedUntil: Date? = nil,
         sprintSecondsElapsed: Int? = nil,
         isPartial: Bool = false
     ) {
@@ -1089,6 +1092,7 @@ public final class CompletionRecord {
         self.previousClaimedExpiresAt = previousClaimedExpiresAt
         self.previousDeferralCount = previousDeferralCount
         self.previousFreshnessAnchorDate = previousFreshnessAnchorDate
+        self.previousPausedUntil = previousPausedUntil
         self.sprintSecondsElapsed = sprintSecondsElapsed
         self.isPartial = isPartial
     }

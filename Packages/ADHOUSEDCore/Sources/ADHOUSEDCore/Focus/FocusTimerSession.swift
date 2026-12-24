@@ -63,10 +63,11 @@ public struct FocusTimerSession: Codable, Hashable, Identifiable, Sendable {
         return min(1, max(0, remaining(at: now) / plannedSeconds))
     }
 
-    /// Seconds actually spent working, leaving out pauses and including time past zero.
+    /// Seconds actually spent working, leaving out pauses and including time past zero. After a forgotten timer nobody
+    /// knows how long the chore really took, so only the time on the timer counts.
     public func activeSeconds(at now: Date = .now) -> Int {
-        let reference = pausedAt ?? now
-        return max(0, Int((reference.timeIntervalSince(startedAt) - totalPausedSeconds).rounded()))
+        let end = pausedAt ?? (isForgotten(at: now) ? endsAt : now)
+        return max(0, Int((end.timeIntervalSince(startedAt) - totalPausedSeconds).rounded()))
     }
 
     /// The span a system countdown view should draw. Its length equals `plannedSeconds`.
