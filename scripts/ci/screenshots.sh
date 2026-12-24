@@ -50,4 +50,6 @@ while IFS='|' read -r raw_name raw_args raw_size; do
 done < "$SCENARIOS"
 
 xcrun simctl ui "$UDID" content_size large
+# The UI tests start next, and launching over a running app can fail.
+xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
 ls -la "$OUTPUT_DIR"

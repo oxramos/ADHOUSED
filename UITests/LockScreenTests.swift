@@ -31,8 +31,14 @@ final class LockScreenTests: AppTestCase {
         let done = button("Mark ")
         XCTAssertTrue(done.waitForExistence(timeout: 10), "Today isn't on the Lock Screen")
 
+        let undo = button("Undo ")
         done.tap()
-        XCTAssertTrue(button("Undo ").waitForExistence(timeout: 10), "Nothing was finished")
+        // The Lock Screen of the simulator can miss a touch right after it lit up.
+        if !undo.waitForExistence(timeout: 5) {
+            try takePicture(named: "ui-lock-screen-today-missed")
+            done.tap()
+        }
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "Nothing was finished")
         try takePicture(named: "ui-lock-screen-today-done")
     }
 
