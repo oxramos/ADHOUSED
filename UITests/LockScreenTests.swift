@@ -31,14 +31,18 @@ final class LockScreenTests: AppTestCase {
         let done = button("Mark ")
         XCTAssertTrue(done.waitForExistence(timeout: 10), "Today isn't on the Lock Screen")
 
-        let undo = button("Undo ")
-        done.tap()
+        // Undo is only offered for eight seconds, and XCTest can wait a minute for the Lock Screen to stand still. What
+        // lasts is that the next chore takes this one's place and the progress goes up.
+        let sameChore = system.buttons[done.label]
+        sameChore.tap()
         // The Lock Screen of the simulator can miss a touch right after it lit up.
-        if !undo.waitForExistence(timeout: 5) {
+        if !sameChore.waitForNonExistence(timeout: 5) {
             try takePicture(named: "ui-lock-screen-today-missed")
-            done.tap()
+            sameChore.tap()
         }
-        XCTAssertTrue(undo.waitForExistence(timeout: 10), "Nothing was finished")
+        let progress = system.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "1 of ")).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 10), "Nothing was finished")
+        XCTAssertFalse(sameChore.exists, "The finished chore is still up")
         try takePicture(named: "ui-lock-screen-today-done")
     }
 

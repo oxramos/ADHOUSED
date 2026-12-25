@@ -19,8 +19,11 @@ public enum SharedAppGroup {
     }
 
     public static var storeDirectory: URL {
-        let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
-            ?? URL.applicationSupportDirectory
+        // macOS doesn't let unit tests, which run without an app, into the shared folder.
+        let base = isAppOrExtension
+            ? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+                ?? URL.applicationSupportDirectory
+            : URL.temporaryDirectory
         let directory = base.appendingPathComponent("ADHOUSEDStore", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
