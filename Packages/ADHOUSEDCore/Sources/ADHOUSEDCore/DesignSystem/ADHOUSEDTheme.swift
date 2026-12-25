@@ -1,35 +1,31 @@
 import SwiftUI
+import os
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
 
-// MARK: - Hex Color & Contrast Extensions
+// MARK: - Hex Color & WCAG Contrast Extensions
 
 public extension Color {
     init(hex: String) {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&int)
-        let a, r, g, b: UInt64
-        switch cleaned.count {
-        case 3:
-            (a, r, g, b) = (255, (int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17)
-        case 6:
-            (a, r, g, b) = (255, int >> 16, int >> 8 & 0xFF, int & 0xFF)
-        case 8:
-            (a, r, g, b) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
-        default:
-            (a, r, g, b) = (255, 78, 159, 110)
-        }
+        self.init(HexColor(hex) ?? HexColor(red: 78 / 255, green: 159 / 255, blue: 110 / 255))
+    }
+
+    init(_ hexColor: HexColor) {
         self.init(
             .sRGB,
-            red: Double(r) / 255.0,
-            green: Double(g) / 255.0,
-            blue: Double(b) / 255.0,
-            opacity: Double(a) / 255.0
+            red: hexColor.red,
+            green: hexColor.green,
+            blue: hexColor.blue,
+            opacity: hexColor.alpha
         )
+    }
+
+    /// The color's sRGB channels, ignoring opacity.
+    var hexColor: HexColor {
+        HexColor(toHexString()) ?? .black
     }
 
     func toHexString() -> String {
@@ -61,24 +57,31 @@ public extension Color {
     }
 
     static func relativeLuminance(ofHex hex: String) -> Double {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&int)
-        let r = Double((int >> 16) & 0xFF) / 255.0
-        let g = Double((int >> 8) & 0xFF) / 255.0
-        let b = Double(int & 0xFF) / 255.0
-        func linear(_ c: Double) -> Double {
-            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        HexColor(hex)?.luminance ?? 0
     }
 
+    static func relativeLuminance(of color: Color) -> Double {
+        relativeLuminance(ofHex: color.toHexString())
+    }
+
+    static func contrastRatio(between first: Color, and second: Color) -> Double {
+        let l1 = relativeLuminance(of: first)
+        let l2 = relativeLuminance(of: second)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    /// True WCAG relative-luminance crossover (`0.189`) between `#0E0F13` dark ink and `#FFFFFF`,
+    /// guaranteeing >= 4.37:1 contrast on any filled button, pill, or status badge.
     static func idealForeground(onHex hex: String) -> Color {
-        relativeLuminance(ofHex: hex) > 0.44 ? Color(hex: "#121317") : .white
+        relativeLuminance(ofHex: hex) > 0.189 ? Color(hex: "#0E0F13") : .white
+    }
+
+    static func idealForeground(on color: Color) -> Color {
+        idealForeground(onHex: color.toHexString())
     }
 }
 
-// MARK: - Multi-Family Theme Token Palette + User Color Customization
+// MARK: - Theme tokens
 
 public struct ADHOUSEDThemeTokens: Sendable {
     public var preset: ThemePreset
@@ -102,6 +105,21 @@ public struct ADHOUSEDThemeTokens: Sendable {
     public var warmingColor: Color
     public var dueNowColor: Color
     public var urgentColor: Color
+
+    public var onFresh: Color
+    public var onWarming: Color
+    public var onDueNow: Color
+    public var onUrgent: Color
+
+    /// Accent and status colors adjusted so they stay legible as small text on cards and canvas (4.5:1 or better).
+    public var accentInk: Color
+    public var freshInk: Color
+    public var warmingInk: Color
+    public var dueNowInk: Color
+    public var urgentInk: Color
+
+    private var roomFills: [RoomCategory: Color] = [:]
+    private var roomInks: [RoomCategory: Color] = [:]
 
     public var cardCornerRadius: CGFloat
     public var pillCornerRadius: CGFloat
@@ -153,10 +171,18 @@ public struct ADHOUSEDThemeTokens: Sendable {
     }
 
     public func hudTag(_ label: String) -> String {
-        label
+        isTerminalHUD ? "[ \(label.uppercased()) ]" : label
     }
 
     // MARK: Token Resolution (Base Preset + Per-Theme User Color Overrides)
+
+    private struct CacheKey: Hashable {
+        let preset: ThemePreset
+        let isDark: Bool
+        let overrides: ThemeColorOverrides
+    }
+
+    private static let resolvedTokens = OSAllocatedUnfairLock<[CacheKey: ADHOUSEDThemeTokens]>(initialState: [:])
 
     public static func resolve(
         preset: ThemePreset,
@@ -164,27 +190,89 @@ public struct ADHOUSEDThemeTokens: Sendable {
         overrides: ThemeColorOverrides? = nil
     ) -> ADHOUSEDThemeTokens {
         let effectiveOverrides = overrides ?? ADHOUSEDPreferences.shared.colorOverrides(for: preset)
+        let key = CacheKey(preset: preset, isDark: colorScheme == .dark, overrides: effectiveOverrides)
+        if let cached = resolvedTokens.withLock({ $0[key] }) {
+            return cached
+        }
+
         var tokens = resolveBase(preset: preset, isDark: colorScheme == .dark)
         tokens.apply(overrides: effectiveOverrides)
+        tokens.deriveLegibleInks()
+        tokens.deriveRoomPalette()
+
+        resolvedTokens.withLock { [tokens] cache in
+            // The theme editor resolves a new palette for every drag of a color well.
+            if cache.count > 96 { cache.removeAll() }
+            cache[key] = tokens
+        }
         return tokens
     }
 
+    /// Resolves from the raw preset stored in widget entries and Live Activity states.
+    public static func resolve(presetRaw: String, colorScheme: ColorScheme) -> ADHOUSEDThemeTokens {
+        resolve(preset: ThemePreset(rawValue: presetRaw) ?? .quietSanctuary, colorScheme: colorScheme)
+    }
+
+    private mutating func deriveLegibleInks() {
+        let surfaces = [cardSurface, cardElevatedSurface, canvasBackground].map(\.hexColor)
+        func ink(_ color: Color) -> Color { Color(color.hexColor.readable(on: surfaces)) }
+        accentInk = ink(accentPrimary)
+        freshInk = ink(freshColor)
+        warmingInk = ink(warmingColor)
+        dueNowInk = ink(dueNowColor)
+        urgentInk = ink(urgentColor)
+    }
+
+    /// Rooms use cool hues so green, yellow, orange and red only ever describe how fresh something is.
+    private mutating func deriveRoomPalette() {
+        let surfaces = [cardSurface, cardElevatedSurface, canvasBackground].map(\.hexColor)
+        let muted = secondaryInk.hexColor
+        let muting: Double = switch preset {
+        case .quattroMinimal, .quattroAsh, .omarchyMatteBlack: 0.62
+        case .quietSanctuary, .japandiMoss, .nordicDaylight, .matchaOat: 0.3
+        default: 0.1
+        }
+
+        for room in RoomCategory.allCases {
+            let base: HexColor = switch room {
+            case .kitchen: HexColor(isDark ? "#F2A0C0" : "#A93A66") ?? muted
+            case .bathroom: HexColor(isDark ? "#7CC4F8" : "#1C6FB0") ?? muted
+            case .bedroom: HexColor(isDark ? "#B9A0F0" : "#6847B5") ?? muted
+            case .living: HexColor(isDark ? "#93A8FA" : "#3F55BC") ?? muted
+            case .laundry: HexColor(isDark ? "#68D3E3" : "#0B7285") ?? muted
+            case .petsAndPlants: HexColor(isDark ? "#E29BE8" : "#94389C") ?? muted
+            case .entryAndTrash: HexColor(isDark ? "#A9B8CC" : "#4F6379") ?? muted
+            case .general: accentPrimary.hexColor
+            }
+            let fill = base.mixed(with: muted, amount: muting)
+            roomFills[room] = Color(fill)
+            roomInks[room] = Color(fill.readable(on: surfaces))
+        }
+    }
+
     public mutating func apply(overrides: ThemeColorOverrides) {
-        if let hex = overrides.canvasBackgroundHex {
-            let customBg = Color(hex: hex)
-            canvasBackground = customBg
-            isDark = Color.relativeLuminance(ofHex: hex) < 0.35
-            canvasSecondary = customBg.opacity(0.88)
+        if let hex = overrides.canvasBackgroundHex, let canvas = HexColor(hex) {
+            let paletteWasDark = isDark
+            canvasBackground = Color(canvas)
+            isDark = canvas.luminance < 0.18
+            canvasSecondary = Color(canvas.mixed(with: isDark ? .white : .black, amount: 0.08))
+            if isDark != paletteWasDark {
+                // A light canvas under a dark palette (or the reverse) needs its own surfaces and inks.
+                cardSurface = Color(canvas.mixed(with: .white, amount: isDark ? 0.07 : 0.7))
+                cardElevatedSurface = Color(canvas.mixed(with: .white, amount: isDark ? 0.12 : 0.85))
+                primaryInk = Color(hex: isDark ? "#F5F5F7" : "#17181C")
+                secondaryInk = Color(hex: isDark ? "#B9BCC6" : "#4C4F58")
+                borderInk = Color(canvas.mixed(with: isDark ? .white : .black, amount: 0.18))
+            }
         }
         if let hex = overrides.cardSurfaceHex {
             let customCard = Color(hex: hex)
             cardSurface = customCard
             cardElevatedSurface = customCard
         }
-        if let hex = overrides.primaryInkHex {
-            let customInk = Color(hex: hex)
-            primaryInk = customInk
-            secondaryInk = customInk.opacity(0.68)
+        if let hex = overrides.primaryInkHex, let ink = HexColor(hex) {
+            primaryInk = Color(ink)
+            secondaryInk = Color(ink.mixed(with: cardSurface.hexColor, amount: 0.26))
         }
         if let hex = overrides.accentPrimaryHex {
             let customAccent = Color(hex: hex)
@@ -200,11 +288,14 @@ public struct ADHOUSEDThemeTokens: Sendable {
         }
         if let hex = overrides.freshColorHex {
             freshColor = Color(hex: hex)
+            onFresh = Color.idealForeground(onHex: hex)
         }
         if let hex = overrides.dueNowColorHex {
             let customDue = Color(hex: hex)
             dueNowColor = customDue
             urgentColor = customDue
+            onDueNow = Color.idealForeground(onHex: hex)
+            onUrgent = Color.idealForeground(onHex: hex)
         }
 
         switch overrides.cornerStyle {
@@ -279,6 +370,15 @@ public struct ADHOUSEDThemeTokens: Sendable {
             warmingColor: Color(hex: warm),
             dueNowColor: Color(hex: due),
             urgentColor: Color(hex: urgent),
+            onFresh: Color.idealForeground(onHex: fresh),
+            onWarming: Color.idealForeground(onHex: warm),
+            onDueNow: Color.idealForeground(onHex: due),
+            onUrgent: Color.idealForeground(onHex: urgent),
+            accentInk: Color(hex: accent1),
+            freshInk: Color(hex: fresh),
+            warmingInk: Color(hex: warm),
+            dueNowInk: Color(hex: due),
+            urgentInk: Color(hex: urgent),
             cardCornerRadius: cardRadius,
             pillCornerRadius: pillRadius,
             cardBorderWidth: borderWidth,
@@ -302,39 +402,39 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.quietSanctuary, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F5F3EE", bgSec: "#EAE6DD", card: "#FCFBF8", cardElev: "#FFFFFF",
-                ink: "#262522", inkSec: "#706C64", border: "#E2DDD2",
-                accent1: "#5B826B", accent2: "#82786A",
-                fresh: "#5B826B", warm: "#C2955A", due: "#B86E58", urgent: "#A85448",
-                cardRadius: 20, pillRadius: 12, borderWidth: 0.9, font: .rounded
+                bg: "#F4F1EA", bgSec: "#E8E3D8", card: "#FCFBF8", cardElev: "#FFFFFF",
+                ink: "#242320", inkSec: "#66625A", border: "#DFD9CC",
+                accent1: "#4C755D", accent2: "#7A7062",
+                fresh: "#4C755D", warm: "#A37235", due: "#B05D47", urgent: "#9E463A",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded
             )
         case (.quietSanctuary, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#151618", bgSec: "#212327", card: "#1C1E22", cardElev: "#25282D",
-                ink: "#E6E4DF", inkSec: "#96938B", border: "#2E3138",
-                accent1: "#7DA88E", accent2: "#A39887",
-                fresh: "#7DA88E", warm: "#D1A96E", due: "#CE856E", urgent: "#C76B5E",
-                cardRadius: 20, pillRadius: 12, borderWidth: 0.9, font: .rounded
+                bg: "#141517", bgSec: "#212327", card: "#1C1E22", cardElev: "#25282D",
+                ink: "#EAE8E3", inkSec: "#9E9B93", border: "#30333B",
+                accent1: "#82B095", accent2: "#ADA290",
+                fresh: "#82B095", warm: "#D6AE72", due: "#D48972", urgent: "#CC6E60",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded
             )
 
         // 2. Japandi Stone & Moss
         case (.japandiMoss, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#EDE9E1", bgSec: "#E1DBD0", card: "#F7F5F0", cardElev: "#FCFBF8",
-                ink: "#23211D", inkSec: "#6B655B", border: "#D5CEC0",
-                accent1: "#496951", accent2: "#8A6A4F",
-                fresh: "#496951", warm: "#B58742", due: "#B05D44", urgent: "#9E4238",
+                bg: "#ECE8DF", bgSec: "#E0D9CD", card: "#F8F6F1", cardElev: "#FCFBF8",
+                ink: "#22201C", inkSec: "#635D53", border: "#D3CBBF",
+                accent1: "#46664E", accent2: "#85654B",
+                fresh: "#46664E", warm: "#9E6E2B", due: "#AA573E", urgent: "#993F35",
                 cardRadius: 16, pillRadius: 10, borderWidth: 1.0, font: .default
             )
         case (.japandiMoss, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#161715", bgSec: "#232521", card: "#1D1F1B", cardElev: "#272A24",
-                ink: "#E8E4DA", inkSec: "#9E998D", border: "#32352E",
-                accent1: "#82A888", accent2: "#B89576",
-                fresh: "#82A888", warm: "#CFA463", due: "#CE7B61", urgent: "#C46054",
+                bg: "#151614", bgSec: "#222420", card: "#1D1F1B", cardElev: "#272A24",
+                ink: "#EAE6DC", inkSec: "#A29D91", border: "#33362F",
+                accent1: "#86AD8C", accent2: "#BC997A",
+                fresh: "#86AD8C", warm: "#D4A968", due: "#D48066", urgent: "#C96559",
                 cardRadius: 16, pillRadius: 10, borderWidth: 1.0, font: .default
             )
 
@@ -342,20 +442,20 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.nordicDaylight, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F2F5F8", bgSec: "#E4EAF0", card: "#FFFFFF", cardElev: "#F9FBFD",
-                ink: "#1B2430", inkSec: "#5E6D7E", border: "#D7E0EA",
-                accent1: "#446E96", accent2: "#4B8F7C",
-                fresh: "#4B8F7C", warm: "#C28D38", due: "#C4624D", urgent: "#B54444",
-                cardRadius: 18, pillRadius: 12, borderWidth: 1.0, font: .default
+                bg: "#EFF3F7", bgSec: "#E2E8F0", card: "#FFFFFF", cardElev: "#F8FAFC",
+                ink: "#19222E", inkSec: "#586778", border: "#D4DEE8",
+                accent1: "#3D668E", accent2: "#3E806E",
+                fresh: "#3E806E", warm: "#A67322", due: "#B85642", urgent: "#AA3C3C",
+                cardRadius: 20, pillRadius: 14, borderWidth: 1.0, font: .default
             )
         case (.nordicDaylight, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#12171E", bgSec: "#1D2530", card: "#181F28", cardElev: "#212A36",
-                ink: "#E8EEF5", inkSec: "#91A0B2", border: "#2A3544",
-                accent1: "#74A4D1", accent2: "#6EB8A3",
-                fresh: "#6EB8A3", warm: "#DEB062", due: "#DF806A", urgent: "#D66565",
-                cardRadius: 18, pillRadius: 12, borderWidth: 1.0, font: .default
+                bg: "#11161D", bgSec: "#1C242F", card: "#182029", cardElev: "#222B37",
+                ink: "#EAF0F7", inkSec: "#96A5B8", border: "#2B3646",
+                accent1: "#7AAAD6", accent2: "#72BDA8",
+                fresh: "#72BDA8", warm: "#E2B466", due: "#E3856E", urgent: "#DA6969",
+                cardRadius: 20, pillRadius: 14, borderWidth: 1.0, font: .default
             )
 
         // =================================================================
@@ -366,104 +466,104 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.matchaOat, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F6F4EC", bgSec: "#EAE6D7", card: "#FFFDF8", cardElev: "#FFFFFF",
-                ink: "#22291F", inkSec: "#646E5F", border: "#DCE0D1",
-                accent1: "#5B9456", accent2: "#D97E6A",
-                fresh: "#5B9456", warm: "#D69E3A", due: "#D96D55", urgent: "#C74B4B",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0, font: .rounded
+                bg: "#F4F1E8", bgSec: "#E8E3D3", card: "#FFFDF9", cardElev: "#FFFFFF",
+                ink: "#20271D", inkSec: "#5E6859", border: "#D8DDD0",
+                accent1: "#497E44", accent2: "#BA5E4A",
+                fresh: "#497E44", warm: "#A6731E", due: "#C2553E", urgent: "#B53E3E",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded
             )
         case (.matchaOat, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#131813", bgSec: "#1F271F", card: "#192019", cardElev: "#232C23",
-                ink: "#ECF2E8", inkSec: "#99A894", border: "#2D382D",
-                accent1: "#85C27E", accent2: "#EB9683",
-                fresh: "#85C27E", warm: "#E8B758", due: "#EB826A", urgent: "#E06363",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0, font: .rounded
+                bg: "#121712", bgSec: "#1E261E", card: "#192019", cardElev: "#232C23",
+                ink: "#EEF4EA", inkSec: "#9EAE99", border: "#2E392E",
+                accent1: "#88C681", accent2: "#EE9A87",
+                fresh: "#88C681", warm: "#EBB95C", due: "#EE866E", urgent: "#E36767",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded
             )
 
         // 5. Cozy Lo-Fi Dusk
         case (.lofiDusk, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#181622", bgSec: "#262235", card: "#201D2D", cardElev: "#2A263B",
-                ink: "#EFEBF9", inkSec: "#A59EC0", border: "#36314C",
-                accent1: "#A58DF5", accent2: "#F29D7E",
-                fresh: "#76C8A5", warm: "#EFC070", due: "#F28B7D", urgent: "#EB6A7E",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0, font: .rounded,
-                focusGrad: ["#A58DF5", "#F29D7E"]
+                bg: "#161420", bgSec: "#252134", card: "#201D2E", cardElev: "#2A263C",
+                ink: "#F1EDF9", inkSec: "#A8A1C4", border: "#37324E",
+                accent1: "#AA92F7", accent2: "#F4A182",
+                fresh: "#7ACCA9", warm: "#F2C374", due: "#F48F81", urgent: "#EE6E82",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded,
+                focusGrad: ["#AA92F7", "#F4A182"]
             )
         case (.lofiDusk, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F4F1FA", bgSec: "#E7E1F4", card: "#FFFFFF", cardElev: "#FCFaff",
-                ink: "#241E38", inkSec: "#685E85", border: "#DAD1EE",
-                accent1: "#6F52D9", accent2: "#D96F4E",
-                fresh: "#3E9674", warm: "#C98A2C", due: "#D65B4B", urgent: "#C43C54",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0, font: .rounded,
-                focusGrad: ["#6F52D9", "#D96F4E"]
+                bg: "#F2EFF9", bgSec: "#E5DEF2", card: "#FFFFFF", cardElev: "#FCFAFF",
+                ink: "#221C36", inkSec: "#635980", border: "#D6CCEC",
+                accent1: "#684AD1", accent2: "#C45D3E",
+                fresh: "#368566", warm: "#A66E1C", due: "#C44E3F", urgent: "#B5354B",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .rounded,
+                focusGrad: ["#684AD1", "#C45D3E"]
             )
 
         // 6. Oceanic Deep Teal
         case (.oceanicFocus, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#0E181E", bgSec: "#182832", card: "#132129", cardElev: "#1B2E39",
-                ink: "#E6F4F7", inkSec: "#8FB0BA", border: "#243B47",
-                accent1: "#3BB8B0", accent2: "#63A4E8",
-                fresh: "#4CC998", warm: "#E9C46A", due: "#F07F67", urgent: "#E76F51",
-                cardRadius: 20, pillRadius: 13, borderWidth: 1.0, font: .default,
-                focusGrad: ["#3BB8B0", "#63A4E8"]
+                bg: "#0D171D", bgSec: "#172731", card: "#132129", cardElev: "#1B2E39",
+                ink: "#E8F6F9", inkSec: "#93B4BE", border: "#253C48",
+                accent1: "#42BEB6", accent2: "#69A8EC",
+                fresh: "#52CE9D", warm: "#ECC76E", due: "#F2836B", urgent: "#EA7355",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .default,
+                focusGrad: ["#42BEB6", "#69A8EC"]
             )
         case (.oceanicFocus, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#EDF5F7", bgSec: "#DCEBF0", card: "#FFFFFF", cardElev: "#F7FBFC",
-                ink: "#12262E", inkSec: "#506E7A", border: "#CBE0E6",
-                accent1: "#1D8480", accent2: "#2E6EB0",
-                fresh: "#248C66", warm: "#C48A25", due: "#D45C42", urgent: "#C24038",
-                cardRadius: 20, pillRadius: 13, borderWidth: 1.0, font: .default,
-                focusGrad: ["#1D8480", "#2E6EB0"]
+                bg: "#EBF3F5", bgSec: "#DAE8ED", card: "#FFFFFF", cardElev: "#F7FBFC",
+                ink: "#10242C", inkSec: "#4C6A76", border: "#C7DCE2",
+                accent1: "#197A76", accent2: "#2966A6",
+                fresh: "#207E5B", warm: "#A37018", due: "#C24E36", urgent: "#B33830",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0, font: .default,
+                focusGrad: ["#197A76", "#2966A6"]
             )
 
         // 7. Warm Linen Bento
         case (.warmTactileBento, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F7F2EA", bgSec: "#EFE7DB", card: "#FFFFFF", cardElev: "#FBF8F3",
-                ink: "#201B17", inkSec: "#6D635B", border: "#E6DDD0",
-                accent1: "#3E9B6C", accent2: "#D97736",
-                fresh: "#3E9B6C", warm: "#E0942C", due: "#DC5B3E", urgent: "#C93B3B",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0
+                bg: "#F6F0E6", bgSec: "#ECE3D6", card: "#FFFFFF", cardElev: "#FBF8F3",
+                ink: "#1E1915", inkSec: "#665C54", border: "#E2D9CC",
+                accent1: "#33855B", accent2: "#BF6328",
+                fresh: "#33855B", warm: "#A86C18", due: "#C44D32", urgent: "#B53333",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0
             )
         case (.warmTactileBento, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#0F0D0C", bgSec: "#1B1715", card: "#181512", cardElev: "#221E1A",
-                ink: "#F6EFE7", inkSec: "#A89E93", border: "#302924",
-                accent1: "#52C488", accent2: "#F09A48",
-                fresh: "#52C488", warm: "#F5AE3D", due: "#F06A4D", urgent: "#F25252",
-                cardRadius: 22, pillRadius: 14, borderWidth: 1.0
+                bg: "#0E0C0B", bgSec: "#1B1715", card: "#181512", cardElev: "#221E1A",
+                ink: "#F6EFE7", inkSec: "#AA9F94", border: "#322B25",
+                accent1: "#56C88C", accent2: "#F29E4C",
+                fresh: "#56C88C", warm: "#F7B242", due: "#F26E51", urgent: "#F45656",
+                cardRadius: 24, pillRadius: 99, borderWidth: 1.0
             )
 
         // 8. Tactile Studio Pop (Refined Neo-Brutalist)
         case (.chunkyNeoBrutalistPop, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#FAF8F2", bgSec: "#EEEAE0", card: "#FFFFFF", cardElev: "#FFFDF7",
-                ink: "#14151A", inkSec: "#4E515E", border: "#14151A",
-                accent1: "#2563EB", accent2: "#10B981",
-                fresh: "#10B981", warm: "#F59E0B", due: "#F97316", urgent: "#EF4444",
+                bg: "#FAF7F0", bgSec: "#ECE8DD", card: "#FFFFFF", cardElev: "#FFFDF7",
+                ink: "#121318", inkSec: "#4A4D5A", border: "#121318",
+                accent1: "#1D58D8", accent2: "#0D8A60",
+                fresh: "#0D8A60", warm: "#B46909", due: "#C9510C", urgent: "#C92A2A",
                 cardRadius: 15, pillRadius: 10, borderWidth: 2.0, hardShadow: true,
-                focusGrad: ["#14151A", "#14151A"]
+                focusGrad: ["#121318", "#121318"]
             )
         case (.chunkyNeoBrutalistPop, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#111319", bgSec: "#1B1E28", card: "#181B24", cardElev: "#222633",
-                ink: "#F6F7FB", inkSec: "#A6ACBE", border: "#E2E6F0",
-                accent1: "#60A5FA", accent2: "#34D399",
-                fresh: "#34D399", warm: "#FBBF24", due: "#FB923C", urgent: "#F87171",
+                bg: "#101218", bgSec: "#1B1E28", card: "#181B24", cardElev: "#222633",
+                ink: "#F6F7FB", inkSec: "#A8AEBF", border: "#E2E6F0",
+                accent1: "#64A8FC", accent2: "#38D69D",
+                fresh: "#38D69D", warm: "#FCC228", due: "#FC9640", urgent: "#FA7575",
                 cardRadius: 15, pillRadius: 10, borderWidth: 1.8, hardShadow: true,
                 focusGrad: ["#E2E6F0", "#E2E6F0"]
             )
@@ -476,8 +576,8 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyQuattro, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#16161E", bgSec: "#24283B", card: "#1A1B26", cardElev: "#24283B",
-                ink: "#C0CAF5", inkSec: "#9AA5CE", border: "#3B4261",
+                bg: "#14151E", bgSec: "#24283B", card: "#1C1E2B", cardElev: "#262A3E",
+                ink: "#C8D1F8", inkSec: "#9CA7D1", border: "#3B4261",
                 accent1: "#7AA2F7", accent2: "#BB9AF7",
                 fresh: "#9ECE6A", warm: "#E0AF68", due: "#FF9E64", urgent: "#F7768E",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
@@ -486,20 +586,20 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyQuattro, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#E1E2E7", bgSec: "#D5D6DB", card: "#EFEFF4", cardElev: "#F8F8FC",
-                ink: "#343B58", inkSec: "#565F89", border: "#B9BDCB",
-                accent1: "#2E7DE9", accent2: "#7847BD",
-                fresh: "#587539", warm: "#8C6C3E", due: "#B15C00", urgent: "#F52A65",
+                bg: "#DFE1E8", bgSec: "#D2D4DD", card: "#F0F1F6", cardElev: "#F9F9FD",
+                ink: "#2E344E", inkSec: "#505880", border: "#B5B9C9",
+                accent1: "#256CD1", accent2: "#7040B5",
+                fresh: "#4E6B31", warm: "#876637", due: "#AD5800", urgent: "#CC2355",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#007197", "#2E7DE9", "#7847BD"]
+                focusGrad: ["#007197", "#256CD1", "#7040B5"]
             )
 
         // 10. Omarchy Catppuccin (Mocha Dark / Latte Light)
         case (.omarchyCatppuccin, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#181825", bgSec: "#313244", card: "#1E1E2E", cardElev: "#28283D",
-                ink: "#CDD6F4", inkSec: "#A6ADC8", border: "#45475A",
+                bg: "#161622", bgSec: "#313244", card: "#1E1E2E", cardElev: "#28283D",
+                ink: "#CDD6F4", inkSec: "#A8B0CC", border: "#45475A",
                 accent1: "#CBA6F7", accent2: "#89B4FA",
                 fresh: "#A6E3A1", warm: "#F9E2AF", due: "#FAB387", urgent: "#F38BA8",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
@@ -508,20 +608,20 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyCatppuccin, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#E6E9EF", bgSec: "#DCE0E8", card: "#EFF1F5", cardElev: "#F8F9FC",
-                ink: "#4C4F69", inkSec: "#6C6F85", border: "#BCC0CC",
-                accent1: "#8839EF", accent2: "#1E66F5",
-                fresh: "#40A02B", warm: "#DF8E1D", due: "#FE640B", urgent: "#D20F39",
+                bg: "#E4E7EE", bgSec: "#D8DCE6", card: "#F2F4F8", cardElev: "#FAFBFD",
+                ink: "#3E4159", inkSec: "#5D6078", border: "#B8BCC8",
+                accent1: "#792EE0", accent2: "#1B5CE0",
+                fresh: "#358524", warm: "#A8680F", due: "#C74C06", urgent: "#BD0E34",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#1E66F5", "#8839EF", "#EA76CB"]
+                focusGrad: ["#1B5CE0", "#792EE0", "#D962B8"]
             )
 
         // 11. Omarchy Kanagawa (Wave Dark / Lotus Light)
         case (.omarchyKanagawa, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#16161D", bgSec: "#2A2A37", card: "#1F1F28", cardElev: "#2A2A37",
-                ink: "#DCD7BA", inkSec: "#A6A69C", border: "#363646",
+                bg: "#15151C", bgSec: "#2A2A37", card: "#1F1F28", cardElev: "#2A2A37",
+                ink: "#DCD7BA", inkSec: "#A8A89E", border: "#363646",
                 accent1: "#7E9CD8", accent2: "#957FB8",
                 fresh: "#98BB6C", warm: "#E6C384", due: "#FFA066", urgent: "#E46876",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
@@ -530,20 +630,20 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyKanagawa, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F2ECBC", bgSec: "#E5DDB0", card: "#F9F5D7", cardElev: "#FFFDF0",
-                ink: "#43436C", inkSec: "#6F6F94", border: "#C9C199",
-                accent1: "#4D699B", accent2: "#624C83",
-                fresh: "#6F894E", warm: "#CC6D00", due: "#E98A00", urgent: "#C84053",
+                bg: "#EFE8B6", bgSec: "#E3DAAC", card: "#FAF6DC", cardElev: "#FFFDF2",
+                ink: "#37375C", inkSec: "#5E5E80", border: "#C4BC93",
+                accent1: "#425C8A", accent2: "#5B457A",
+                fresh: "#556E39", warm: "#9E5500", due: "#B86600", urgent: "#B33446",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#4D699B", "#624C83", "#B35B79"]
+                focusGrad: ["#425C8A", "#5B457A", "#A64F6C"]
             )
 
         // 12. Omarchy Rosé Pine (Soho Pine Dark / Dawn Light)
         case (.omarchyRosePine, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#191724", bgSec: "#26233A", card: "#1F1D2E", cardElev: "#2A273F",
-                ink: "#E0DEF4", inkSec: "#908CAA", border: "#403D52",
+                bg: "#171522", bgSec: "#26233A", card: "#1F1D2E", cardElev: "#2A273F",
+                ink: "#E0DEF4", inkSec: "#9A96B5", border: "#403D52",
                 accent1: "#C4A7E7", accent2: "#EBBCBA",
                 fresh: "#9CCFD8", warm: "#F6C177", due: "#EA9A97", urgent: "#EB6F92",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
@@ -552,42 +652,42 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyRosePine, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#FAF4ED", bgSec: "#F2E9E1", card: "#FFFAF3", cardElev: "#FFFFFF",
-                ink: "#575279", inkSec: "#797593", border: "#DFDAD9",
-                accent1: "#907AA9", accent2: "#D7827E",
-                fresh: "#286983", warm: "#EA9D34", due: "#D7827E", urgent: "#B4637A",
+                bg: "#F6EFE6", bgSec: "#ECE2D8", card: "#FFFBF5", cardElev: "#FFFFFF",
+                ink: "#4A4569", inkSec: "#696582", border: "#DBD5D4",
+                accent1: "#7B6396", accent2: "#B85E5A",
+                fresh: "#24637C", warm: "#AD6D18", due: "#B85854", urgent: "#A64B64",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#56949F", "#907AA9", "#D7827E"]
+                focusGrad: ["#3E7C87", "#7B6396", "#B85E5A"]
             )
 
         // 13. Omarchy Nord Frost
         case (.omarchyNord, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#242933", bgSec: "#3B4252", card: "#2E3440", cardElev: "#3B4252",
+                bg: "#222731", bgSec: "#3B4252", card: "#2E3440", cardElev: "#3B4252",
                 ink: "#ECEFF4", inkSec: "#D8DEE9", border: "#4C566A",
                 accent1: "#88C0D0", accent2: "#81A1C1",
-                fresh: "#A3BE8C", warm: "#EBCB8B", due: "#D08770", urgent: "#BF616A",
+                fresh: "#A3BE8C", warm: "#EBCB8B", due: "#E09680", urgent: "#D07079",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
                 focusGrad: ["#8FBCBB", "#88C0D0", "#81A1C1"]
             )
         case (.omarchyNord, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#E5E9F0", bgSec: "#D8DEE9", card: "#ECEFF4", cardElev: "#F8FAFC",
-                ink: "#2E3440", inkSec: "#4C566A", border: "#C2CAD8",
-                accent1: "#5E81AC", accent2: "#4C7397",
-                fresh: "#4F7A42", warm: "#B88728", due: "#BF6040", urgent: "#A83B46",
+                bg: "#E3E8F0", bgSec: "#D5DCE8", card: "#F0F3F8", cardElev: "#F9FBFE",
+                ink: "#292E39", inkSec: "#495366", border: "#BFC7D6",
+                accent1: "#4C709C", accent2: "#44688A",
+                fresh: "#466E3A", warm: "#9C6E19", due: "#B05234", urgent: "#9E3540",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#5E81AC", "#88C0D0"]
+                focusGrad: ["#4C709C", "#5E81AC"]
             )
 
         // 14. Omarchy Matte Black (Ghostty OLED)
         case (.omarchyMatteBlack, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#0B0B0D", bgSec: "#1C1C21", card: "#131316", cardElev: "#1B1B20",
-                ink: "#F4F4F5", inkSec: "#A1A1AA", border: "#27272A",
+                bg: "#09090B", bgSec: "#1C1C21", card: "#141418", cardElev: "#1D1D23",
+                ink: "#F4F4F5", inkSec: "#A5A5AE", border: "#2A2A30",
                 accent1: "#34D399", accent2: "#38BDF8",
                 fresh: "#34D399", warm: "#FBBF24", due: "#FB923C", urgent: "#F87171",
                 cardRadius: 8, pillRadius: 6, borderWidth: 1.1, terminalHUD: true, font: .monospaced,
@@ -596,20 +696,20 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyMatteBlack, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F4F4F5", bgSec: "#E4E4E7", card: "#FFFFFF", cardElev: "#FAFAFA",
+                bg: "#F2F2F4", bgSec: "#E4E4E7", card: "#FFFFFF", cardElev: "#FAFAFA",
                 ink: "#09090B", inkSec: "#52525B", border: "#D4D4D8",
-                accent1: "#18181B", accent2: "#059669",
-                fresh: "#059669", warm: "#D97706", due: "#EA580C", urgent: "#DC2626",
+                accent1: "#18181B", accent2: "#047857",
+                fresh: "#047857", warm: "#B45F04", due: "#C24A0A", urgent: "#B91C1C",
                 cardRadius: 8, pillRadius: 6, borderWidth: 1.1, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#18181B", "#059669"]
+                focusGrad: ["#18181B", "#047857"]
             )
 
         // 15. Omarchy Everforest
         case (.omarchyEverforest, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#1E2326", bgSec: "#2E383C", card: "#272E33", cardElev: "#323C41",
-                ink: "#D3C6AA", inkSec: "#9DA9A0", border: "#414B50",
+                bg: "#1D2225", bgSec: "#2E383C", card: "#272E33", cardElev: "#323C41",
+                ink: "#D6C9AD", inkSec: "#A2AEA5", border: "#414B50",
                 accent1: "#A7C080", accent2: "#83C092",
                 fresh: "#A7C080", warm: "#DBBC7F", due: "#E69875", urgent: "#E67E80",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
@@ -618,12 +718,12 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyEverforest, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F3EAD3", bgSec: "#E5DFC5", card: "#FDF6E3", cardElev: "#FFFBEF",
-                ink: "#5C6A72", inkSec: "#829181", border: "#D3C6AA",
-                accent1: "#8DA101", accent2: "#35A77C",
-                fresh: "#8DA101", warm: "#DFA000", due: "#F57D26", urgent: "#F85552",
+                bg: "#EFE6CE", bgSec: "#E3DCC0", card: "#FCF6E4", cardElev: "#FFFBEF",
+                ink: "#3F4B52", inkSec: "#5D6B60", border: "#CFC2A6",
+                accent1: "#5A6E00", accent2: "#267A59",
+                fresh: "#546900", warm: "#9E6E00", due: "#BD530E", urgent: "#C23634",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#8DA101", "#35A77C"]
+                focusGrad: ["#5A6E00", "#267A59"]
             )
 
         // =================================================================
@@ -634,8 +734,8 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyGruvbox, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#1D2021", bgSec: "#32302F", card: "#282828", cardElev: "#32302F",
-                ink: "#D4BE98", inkSec: "#A89984", border: "#45403D",
+                bg: "#1B1E1F", bgSec: "#32302F", card: "#262626", cardElev: "#32302F",
+                ink: "#D8C39E", inkSec: "#ADA08B", border: "#45403D",
                 accent1: "#D8A657", accent2: "#7DAEA3",
                 fresh: "#A9B665", warm: "#D8A657", due: "#E78A4E", urgent: "#EA6962",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
@@ -644,122 +744,122 @@ public struct ADHOUSEDThemeTokens: Sendable {
         case (.omarchyGruvbox, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F2E5BC", bgSec: "#E5D5AD", card: "#F9F5D7", cardElev: "#FFFBEF",
-                ink: "#3C3836", inkSec: "#665C54", border: "#D5C4A1",
-                accent1: "#B57614", accent2: "#427B58",
-                fresh: "#689D6A", warm: "#B57614", due: "#AF3A03", urgent: "#9D0006",
+                bg: "#EFE1B6", bgSec: "#E3D3A8", card: "#FAF6D8", cardElev: "#FFFBEF",
+                ink: "#363230", inkSec: "#5E544C", border: "#D1C09D",
+                accent1: "#9C640E", accent2: "#3A6E4E",
+                fresh: "#4E7D50", warm: "#9C640E", due: "#A63602", urgent: "#990005",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#689D6A", "#B57614", "#AF3A03"]
+                focusGrad: ["#4E7D50", "#9C640E", "#A63602"]
             )
 
         // 17. Omarchy Cyberpunk
         case (.omarchyCyberpunk, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#12111C", bgSec: "#231E38", card: "#191628", cardElev: "#26203E",
-                ink: "#F4ECFF", inkSec: "#B4A5D6", border: "#4E387E",
+                bg: "#100F1A", bgSec: "#231E38", card: "#191628", cardElev: "#26203E",
+                ink: "#F4ECFF", inkSec: "#B8A9DA", border: "#4E387E",
                 accent1: "#3BF4FB", accent2: "#FF5EE2",
-                fresh: "#00F5A0", warm: "#FFE64D", due: "#FF5EE2", urgent: "#FF3366",
+                fresh: "#00F5A0", warm: "#FFE64D", due: "#FF66E5", urgent: "#FF3B6B",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.3, terminalHUD: true, font: .monospaced,
                 focusGrad: ["#3BF4FB", "#8B5CF6", "#FF5EE2"]
             )
         case (.omarchyCyberpunk, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F2ECF9", bgSec: "#E4D8F3", card: "#FCF9FF", cardElev: "#FFFFFF",
-                ink: "#1D1130", inkSec: "#644D87", border: "#C5ADE6",
-                accent1: "#D6189A", accent2: "#008CA8",
-                fresh: "#00996B", warm: "#C98A00", due: "#D6189A", urgent: "#E01E4F",
+                bg: "#F0E9F8", bgSec: "#E2D5F1", card: "#FCF9FF", cardElev: "#FFFFFF",
+                ink: "#1B0F2E", inkSec: "#5E4780", border: "#C2AAE3",
+                accent1: "#C4148C", accent2: "#007A94",
+                fresh: "#007D57", warm: "#A36E00", due: "#C4148C", urgent: "#CC1846",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.3, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#00A8C6", "#8B5CF6", "#D6189A"]
+                focusGrad: ["#007A94", "#7C4DFF", "#C4148C"]
             )
 
         // 18. Omarchy Mono Slate (Quattro Minimal)
         case (.quattroMinimal, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#13141C", bgSec: "#232733", card: "#1A1D26", cardElev: "#262B38",
-                ink: "#E8EDF3", inkSec: "#949FB0", border: "#384050",
-                accent1: "#B4C7DC", accent2: "#8497AD",
-                fresh: "#A6C2B5", warm: "#C9BE9F", due: "#C4D4E6", urgent: "#D69E9E",
+                bg: "#12131B", bgSec: "#232733", card: "#1A1D26", cardElev: "#262B38",
+                ink: "#E8EDF3", inkSec: "#9AA5B6", border: "#384050",
+                accent1: "#B4C7DC", accent2: "#8CA0B8",
+                fresh: "#8EC2A8", warm: "#DEB878", due: "#E09A6C", urgent: "#DE7E7E",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#B4C7DC", "#B4C7DC"]
+                focusGrad: ["#B4C7DC", "#8CA0B8"]
             )
         case (.quattroMinimal, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#DCE4EC", bgSec: "#CBD6E1", card: "#EEF3F8", cardElev: "#F8FAFC",
-                ink: "#1A222C", inkSec: "#505F70", border: "#ACBCCB",
-                accent1: "#415468", accent2: "#5B7087",
-                fresh: "#3E6B5C", warm: "#856D38", due: "#2F455C", urgent: "#963E44",
+                bg: "#DAE2EA", bgSec: "#C9D4DF", card: "#F0F4F8", cardElev: "#F8FAFC",
+                ink: "#18202A", inkSec: "#4C5B6B", border: "#AABAC9",
+                accent1: "#3D5063", accent2: "#54687E",
+                fresh: "#366656", warm: "#876A2B", due: "#A85232", urgent: "#96363C",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#415468", "#415468"]
+                focusGrad: ["#3D5063", "#54687E"]
             )
 
         // 19. Omarchy Mineral Ash
         case (.quattroAsh, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#151519", bgSec: "#27262D", card: "#1D1D23", cardElev: "#2B2A31",
-                ink: "#ECE6DA", inkSec: "#A59E92", border: "#403E46",
-                accent1: "#DBD1C0", accent2: "#AE9F8C",
-                fresh: "#B5C4A7", warm: "#DEC99A", due: "#E6DAC6", urgent: "#DE9B8E",
+                bg: "#141418", bgSec: "#27262D", card: "#1D1D23", cardElev: "#2B2A31",
+                ink: "#ECE6DA", inkSec: "#A8A195", border: "#403E46",
+                accent1: "#DBD1C0", accent2: "#B5A692",
+                fresh: "#9EC28E", warm: "#E0BE78", due: "#E39868", urgent: "#DE7E70",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
                 focusGrad: ["#E6DEC8", "#BEB3A0"]
             )
         case (.quattroAsh, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#E8E1D1", bgSec: "#DBD1BC", card: "#F5F0E4", cardElev: "#FCF9F2",
-                ink: "#262014", inkSec: "#63563E", border: "#C8B899",
-                accent1: "#6E582C", accent2: "#8C723D",
-                fresh: "#526E3C", warm: "#A87719", due: "#9E531B", urgent: "#A8362B",
+                bg: "#E6DFCE", bgSec: "#D9CFBA", card: "#F6F1E6", cardElev: "#FCF9F2",
+                ink: "#241E12", inkSec: "#5E513A", border: "#C6B697",
+                accent1: "#665127", accent2: "#7E6635",
+                fresh: "#4A6635", warm: "#996A12", due: "#9E4F18", urgent: "#A33327",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.2, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#8C723D", "#6E582C"]
+                focusGrad: ["#7E6635", "#665127"]
             )
 
         // 20. Omarchy Amber Phosphor
         case (.omarchyAmber, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#131210", bgSec: "#262118", card: "#1B1814", cardElev: "#29231B",
-                ink: "#F7EEDB", inkSec: "#B5A282", border: "#4A3A21",
-                accent1: "#E5A93C", accent2: "#FA8963",
-                fresh: "#C5D457", warm: "#FAEE68", due: "#FAAE59", urgent: "#FE5228",
+                bg: "#11100E", bgSec: "#262118", card: "#1B1814", cardElev: "#29231B",
+                ink: "#F7EEDB", inkSec: "#B8A586", border: "#4A3A21",
+                accent1: "#E8AC3F", accent2: "#FA8C66",
+                fresh: "#C5D457", warm: "#FAEE68", due: "#FAAE59", urgent: "#FE5E35",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.25, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#FAEE68", "#E5A93C", "#FE6828"]
+                focusGrad: ["#FAEE68", "#E8AC3F", "#FE6828"]
             )
         case (.omarchyAmber, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F6EED9", bgSec: "#EAE0C3", card: "#FFFDF7", cardElev: "#FFFFFF",
-                ink: "#241A04", inkSec: "#695114", border: "#DAC694",
-                accent1: "#B87A04", accent2: "#D95614",
-                fresh: "#557D1E", warm: "#C78700", due: "#D95614", urgent: "#C92A1D",
+                bg: "#F5ECD6", bgSec: "#E8DEC0", card: "#FFFDF7", cardElev: "#FFFFFF",
+                ink: "#221803", inkSec: "#634C12", border: "#D8C492",
+                accent1: "#9E6803", accent2: "#C44B0E",
+                fresh: "#4C7319", warm: "#A36D00", due: "#C44B0E", urgent: "#B82418",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.25, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#F2B705", "#D95614"]
+                focusGrad: ["#D99B04", "#C44B0E"]
             )
 
         // 21. Omarchy Solar Copper
         case (.omarchySolarFlare, false):
             return makeTokens(
                 preset: preset, isDark: false,
-                bg: "#F7E6D4", bgSec: "#ECD4BC", card: "#FFF8F0", cardElev: "#FFFCF8",
-                ink: "#291408", inkSec: "#6E4226", border: "#DEB48E",
-                accent1: "#CC5520", accent2: "#944018",
-                fresh: "#4C7D22", warm: "#C47010", due: "#D94D1A", urgent: "#B82525",
+                bg: "#F6E4D1", bgSec: "#EBD2B9", card: "#FFF9F2", cardElev: "#FFFCF8",
+                ink: "#261206", inkSec: "#663D22", border: "#DCB28C",
+                accent1: "#BD4C1A", accent2: "#8F3D16",
+                fresh: "#46751E", warm: "#A65E0C", due: "#C74414", urgent: "#B02020",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.25, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#E8882C", "#CC5520", "#944018"]
+                focusGrad: ["#E07B22", "#BD4C1A", "#8F3D16"]
             )
         case (.omarchySolarFlare, true):
             return makeTokens(
                 preset: preset, isDark: true,
-                bg: "#14100E", bgSec: "#291E18", card: "#1E1612", cardElev: "#2B201A",
-                ink: "#FFF0E3", inkSec: "#C29B7E", border: "#543524",
-                accent1: "#FA8428", accent2: "#FAEE68",
-                fresh: "#B0D656", warm: "#FAEE68", due: "#FA6828", urgent: "#FE2D28",
+                bg: "#120E0C", bgSec: "#291E18", card: "#1E1612", cardElev: "#2B201A",
+                ink: "#FFF0E3", inkSec: "#C49E82", border: "#543524",
+                accent1: "#FA882E", accent2: "#FAEE68",
+                fresh: "#B0D656", warm: "#FAEE68", due: "#FA7032", urgent: "#FE423D",
                 cardRadius: 10, pillRadius: 7, borderWidth: 1.25, terminalHUD: true, font: .monospaced,
-                focusGrad: ["#FAEE68", "#FA8428", "#FE2D28"]
+                focusGrad: ["#FAEE68", "#FA882E", "#FE423D"]
             )
         }
     }
@@ -774,27 +874,36 @@ public struct ADHOUSEDThemeTokens: Sendable {
         }
     }
 
-    public func roomAccent(for room: RoomCategory) -> Color {
-        // When user customized primary accent or uses monochrome/quiet themes, blend harmoniously
-        if preset == .quattroMinimal || preset == .quattroAsh || preset == .quietSanctuary {
-            switch room {
-            case .kitchen, .living, .general: return accentPrimary
-            case .bathroom, .laundry, .bedroom: return accentSecondary
-            case .petsAndPlants: return freshColor
-            case .entryAndTrash: return dueNowColor
-            }
+    public func onColor(for stage: FreshnessStage) -> Color {
+        switch stage {
+        case .fresh: return onFresh
+        case .warming: return onWarming
+        case .dueToday: return onDueNow
+        case .needsAttentionNow: return onUrgent
         }
+    }
 
-        switch room {
-        case .kitchen: return warmingColor
-        case .bathroom: return accentSecondary
-        case .bedroom: return isDark ? Color(hex: "#B497E7") : Color(hex: "#7857B8")
-        case .living: return accentPrimary
-        case .laundry: return isDark ? Color(hex: "#73A9E6") : Color(hex: "#3E73B5")
-        case .petsAndPlants: return freshColor
-        case .entryAndTrash: return dueNowColor
-        case .general: return accentPrimary
+    /// Status color that stays legible as text, for labels such as "Due today".
+    public func ink(for stage: FreshnessStage) -> Color {
+        switch stage {
+        case .fresh: return freshInk
+        case .warming: return warmingInk
+        case .dueToday: return dueNowInk
+        case .needsAttentionNow: return urgentInk
         }
+    }
+
+    public func roomAccent(for room: RoomCategory) -> Color {
+        roomFills[room] ?? accentPrimary
+    }
+
+    /// Room color that stays legible as text or as an icon on cards.
+    public func roomInk(for room: RoomCategory) -> Color {
+        roomInks[room] ?? accentInk
+    }
+
+    public func onRoomAccent(for room: RoomCategory) -> Color {
+        Color.idealForeground(on: roomAccent(for: room))
     }
 }
 
@@ -808,221 +917,5 @@ public extension EnvironmentValues {
     var adhousedTheme: ADHOUSEDThemeTokens {
         get { self[ADHOUSEDThemeKey.self] }
         set { self[ADHOUSEDThemeKey.self] = newValue }
-    }
-}
-
-// MARK: - Dimensional Card & Tactile Gradient Button Modifiers
-
-public struct ThemedCardModifier: ViewModifier {
-    @Environment(\.adhousedTheme) private var theme
-    public var highlightTint: Color?
-    public var compact: Bool
-
-    public init(highlightTint: Color? = nil, compact: Bool = false) {
-        self.highlightTint = highlightTint
-        self.compact = compact
-    }
-
-    public func body(content: Content) -> some View {
-        let radius = compact
-            ? max(theme.isTerminalHUD ? 7 : 12, theme.cardCornerRadius - (theme.isTerminalHUD ? 2 : 6))
-            : theme.cardCornerRadius
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-
-        content
-            .background {
-                ZStack {
-                    if theme.usesHardOffsetShadow {
-                        shape
-                            .fill(highlightTint ?? theme.hardShadowColor)
-                            .offset(
-                                x: compact ? 2.5 : theme.hardShadowOffset,
-                                y: compact ? 2.5 : theme.hardShadowOffset
-                            )
-                    }
-
-                    // Base card surface + subtle top-lit elevation gradient
-                    shape
-                        .fill(theme.cardSurface)
-                    shape
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(theme.isDark ? 0.045 : 0.55),
-                                    Color.clear,
-                                    Color.black.opacity(theme.isDark ? 0.14 : 0.015)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-
-                    if let highlightTint, !theme.usesHardOffsetShadow {
-                        shape
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        highlightTint.opacity(theme.isTerminalHUD ? (theme.isDark ? 0.10 : 0.06) : (theme.isDark ? 0.11 : 0.07)),
-                                        highlightTint.opacity(0.015)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    }
-                }
-            }
-            .overlay {
-                if theme.isTerminalHUD && highlightTint != nil {
-                    shape
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: theme.focusGradientColors,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: compact ? 1.35 : 1.65
-                        )
-                } else if theme.usesHardOffsetShadow {
-                    shape
-                        .strokeBorder(theme.borderInk, lineWidth: theme.cardBorderWidth)
-                } else {
-                    ZStack {
-                        shape
-                            .strokeBorder(
-                                highlightTint != nil
-                                    ? (highlightTint ?? theme.borderInk).opacity(0.48)
-                                    : theme.borderInk,
-                                lineWidth: theme.cardBorderWidth
-                            )
-                        // Subtle top-lit specular rim
-                        shape
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(theme.isDark ? 0.10 : 0.65),
-                                        Color.clear
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .center
-                                ),
-                                lineWidth: 0.8
-                            )
-                    }
-                }
-            }
-            .shadow(
-                color: theme.usesHardOffsetShadow
-                    ? .clear
-                    : (theme.isTerminalHUD
-                        ? Color.black.opacity(theme.isDark ? 0.36 : 0.06)
-                        : theme.hardShadowColor),
-                radius: compact ? 5 : 10,
-                x: 0,
-                y: compact ? 2 : 4
-            )
-    }
-}
-
-public extension View {
-    func adhousedCard(highlightTint: Color? = nil, compact: Bool = false) -> some View {
-        modifier(ThemedCardModifier(highlightTint: highlightTint, compact: compact))
-    }
-}
-
-public struct TactileActionButtonStyle: ButtonStyle {
-    @Environment(\.adhousedTheme) private var theme
-    public var fill: Color
-    public var foreground: Color
-    public var cornerRadius: CGFloat?
-
-    public init(fill: Color, foreground: Color = .white, cornerRadius: CGFloat? = nil) {
-        self.fill = fill
-        self.foreground = foreground
-        self.cornerRadius = cornerRadius
-    }
-
-    public func makeBody(configuration: Configuration) -> some View {
-        let radius = cornerRadius ?? theme.pillCornerRadius
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let pressed = configuration.isPressed
-
-        configuration.label
-            .foregroundStyle(foreground)
-            .shadow(
-                color: .black.opacity(foreground == .white ? 0.18 : 0.0),
-                radius: 0.8,
-                x: 0,
-                y: 0.8
-            )
-            .background {
-                ZStack {
-                    if theme.usesHardOffsetShadow {
-                        shape
-                            .fill(theme.borderInk)
-                            .offset(x: pressed ? 0.5 : 2.8, y: pressed ? 0.5 : 2.8)
-                    }
-                    shape.fill(fill.opacity(theme.isTerminalHUD && pressed ? 0.84 : 1.0))
-
-                    // Burnished top-lit sheen (matches Omarchy Quattro 4.x Interactive States)
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(theme.isDark ? 0.16 : 0.22),
-                                Color.clear,
-                                Color.black.opacity(theme.isDark ? 0.16 : 0.06)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                }
-            }
-            .overlay {
-                if theme.usesHardOffsetShadow {
-                    shape.strokeBorder(theme.borderInk, lineWidth: 1.8)
-                } else if theme.isTerminalHUD {
-                    if pressed {
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: theme.focusGradientColors,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.6
-                        )
-                    } else {
-                        ZStack {
-                            shape.strokeBorder(theme.borderInk.opacity(0.75), lineWidth: 1.0)
-                            shape.strokeBorder(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.28), Color.clear],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 0.9
-                            )
-                        }
-                    }
-                } else {
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(theme.isDark ? 0.18 : 0.45),
-                                theme.borderInk.opacity(0.55)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.9
-                    )
-                }
-            }
-            .offset(
-                x: theme.usesHardOffsetShadow && pressed ? 2.0 : 0,
-                y: theme.usesHardOffsetShadow && pressed ? 2.0 : 0
-            )
-            .scaleEffect(!theme.usesHardOffsetShadow && pressed ? (theme.isTerminalHUD ? 0.975 : 0.96) : 1.0)
-            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: pressed)
     }
 }

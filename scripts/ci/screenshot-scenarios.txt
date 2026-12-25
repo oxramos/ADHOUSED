@@ -1,0 +1,52 @@
+# name | launch arguments (see App/State/DemoLaunch.swift) | text size (optional, a simctl content_size value)
+01-welcome             | --reset --theme-quiet
+02-today-quiet         | --demo-household --theme-quiet --light-mode
+03-today-quattro       | --demo-household --theme-quattro --dark-mode
+04-today-bento         | --demo-household --theme-bento --light-mode
+05-today-brutalist     | --demo-household --theme-brutalist --light-mode
+06-today-kanagawa      | --demo-household --theme-kanagawa --dark-mode
+07-today-one-at-a-time | --demo-household --theme-japandi --light-mode --quiet-on
+08-today-welcome-back  | --demo-household --demo-overdue --theme-quiet --light-mode
+09-today-all-done      | --demo-household --demo-all-done --theme-matcha --light-mode
+10-home-quiet          | --demo-household --theme-quiet --light-mode --tab-home
+11-home-gruvbox        | --demo-household --theme-gruvbox --dark-mode --tab-home
+12-room                | --demo-household --theme-quiet --light-mode --open-room
+13-wins-quiet          | --demo-household --theme-quiet --light-mode --tab-wins
+14-wins-nord           | --demo-household --theme-nord --dark-mode --tab-wins
+15-chore               | --demo-household --theme-quiet --light-mode --open-chore
+16-chore-editor        | --demo-household --theme-quiet --light-mode --open-editor
+17-quick-add           | --demo-household --theme-quiet --light-mode --open-add
+18-not-today           | --demo-household --theme-quiet --light-mode --open-not-today
+19-help-me-choose      | --demo-household --theme-lofi --dark-mode --open-choose
+20-check-in            | --demo-household --theme-quiet --light-mode --open-check-in
+21-timer-quiet         | --demo-household --theme-quiet --light-mode --open-timer
+22-timer-cyberpunk     | --demo-household --theme-cyberpunk --dark-mode --open-timer
+23-timer-minimized     | --demo-household --theme-oceanic --dark-mode --timer
+24-catalog             | --demo-household --theme-quiet --light-mode --open-catalog
+25-breaks              | --demo-household --theme-quiet --light-mode --open-breaks
+26-sharing             | --demo-household --theme-quiet --light-mode --open-sharing
+27-settings            | --demo-household --theme-quiet --light-mode --open-settings
+28-look-quiet          | --demo-household --theme-quiet --light-mode --open-settings-look
+29-look-rosepine       | --demo-household --theme-rosepine --dark-mode --open-settings-look
+30-reminders           | --demo-household --theme-quiet --light-mode --open-settings-reminders
+31-lock-screen-quiet   | --demo-household --theme-quiet --light-mode --open-settings-lock-screen
+32-lock-screen-quattro | --demo-household --theme-quattro --dark-mode --open-settings-lock-screen
+33-household           | --demo-household --theme-quiet --light-mode --open-settings-household
+34-chore-settings      | --demo-household --theme-quiet --light-mode --open-settings-chores
+35-about               | --demo-household --theme-quiet --light-mode --open-settings-about
+36-large-text-today    | --demo-household --theme-quiet --light-mode | accessibility-large
+37-large-text-chore    | --demo-household --theme-quiet --light-mode --open-chore | accessibility-extra-extra-extra-large
+38-large-text-timer    | --demo-household --theme-quiet --light-mode --open-timer | accessibility-extra-extra-extra-large
+39-large-text-home     | --demo-household --theme-quiet --light-mode --tab-home | accessibility-extra-extra-extra-large
+40-widgets-quiet       | --demo-household --theme-quiet --light-mode --gallery-widgets
+41-widgets-quattro     | --demo-household --theme-quattro --dark-mode --gallery-widgets
+42-widgets-large       | --demo-household --theme-quiet --light-mode --gallery-large-widgets
+43-widgets-tinted      | --demo-household --theme-quiet --dark-mode --gallery-tinted-widgets
+44-activities-quiet    | --demo-household --theme-quiet --light-mode --gallery-activities
+45-activities-gruvbox  | --demo-household --theme-gruvbox --dark-mode --gallery-activities
+46-islands             | --demo-household --theme-quiet --light-mode --gallery-islands
+47-timer-without-steps | --demo-household --theme-quiet --light-mode --open-timer --chore=shower --step-writer
+48-chore-without-steps | --demo-household --theme-kanagawa --dark-mode --open-chore --chore=shower --step-writer
+49-large-text-breaks   | --demo-household --theme-quiet --light-mode --open-breaks | accessibility-extra-extra-extra-large
+50-large-text-editor   | --demo-household --theme-quiet --light-mode --open-editor | accessibility-extra-extra-extra-large
+51-large-text-wins     | --demo-household --theme-quiet --light-mode --tab-wins | accessibility-extra-extra-extra-large

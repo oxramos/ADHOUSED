@@ -1,16 +1,10 @@
 import Foundation
 import SwiftUI
 
-// MARK: - High-Salience / Bionic Reading Formatter & Dimensional Text View
-
 public enum SalientTextFormatter {
     /// Generates an `AttributedString` where the leading fixation stem (~40% of letters) of each word
     /// is bolded so readers anchor onto word shapes quickly without skimming drift.
-    public static func format(
-        _ text: String,
-        bionicEnabled: Bool,
-        baseFont: Font = .headline
-    ) -> AttributedString {
+    public static func format(_ text: String, bionicEnabled: Bool) -> AttributedString {
         guard bionicEnabled, !text.isEmpty else {
             return AttributedString(text)
         }
@@ -47,47 +41,34 @@ public enum SalientTextFormatter {
     }
 }
 
+/// Themed text that honors the "bold word starts" reading aid. Use it for chore titles and steps.
 public struct SalientText: View {
     @Environment(\.adhousedTheme) private var theme
-    public let text: String
-    public var bionicEnabled: Bool?
-    public var style: ThemeTextStyle?
-    public var font: Font
-    public var color: Color?
-    public var lineLimit: Int?
+    private let text: String
+    private let style: ThemeTextStyle
+    private let color: Color?
+    private let lineLimit: Int?
+    private let bionicEnabled: Bool?
 
     public init(
         _ text: String,
-        bionicEnabled: Bool? = nil,
-        style: ThemeTextStyle? = nil,
-        font: Font = .headline,
+        style: ThemeTextStyle = .cardTitle,
         color: Color? = nil,
-        lineLimit: Int? = nil
+        lineLimit: Int? = nil,
+        bionicEnabled: Bool? = nil
     ) {
         self.text = text
-        self.bionicEnabled = bionicEnabled
         self.style = style
-        self.font = font
         self.color = color
         self.lineLimit = lineLimit
+        self.bionicEnabled = bionicEnabled
     }
 
     public var body: some View {
-        let activeBionic = bionicEnabled ?? ADHOUSEDPreferences.shared.bionicReadingEnabled
-        let resolvedFont = style.map { theme.font($0) } ?? font
-        let baseTracking = style.map { theme.tracking(for: $0) } ?? (theme.fontDesign == .monospaced ? -0.15 : 0)
-
-        Text(SalientTextFormatter.format(text, bionicEnabled: activeBionic, baseFont: resolvedFont))
-            .font(resolvedFont)
-            .fontDesign(style == nil ? theme.fontDesign : nil)
-            .tracking(baseTracking + (activeBionic ? 0.15 : 0))
+        let isBionic = bionicEnabled ?? ADHOUSEDPreferences.shared.bionicReadingEnabled
+        Text(SalientTextFormatter.format(text, bionicEnabled: isBionic))
+            .themeFont(style, in: theme)
             .foregroundStyle(color ?? theme.primaryInk)
-            .shadow(
-                color: .black.opacity(theme.isDark ? 0.28 : 0.0),
-                radius: 0.8,
-                x: 0,
-                y: 0.8
-            )
             .lineLimit(lineLimit)
             .fixedSize(horizontal: false, vertical: true)
     }

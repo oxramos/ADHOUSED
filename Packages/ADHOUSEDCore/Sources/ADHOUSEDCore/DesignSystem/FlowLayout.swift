@@ -1,99 +1,72 @@
 import SwiftUI
 
-/// Responsive wrapping flow layout so tags, pills, and action badges wrap cleanly onto the next row
-/// instead of truncating with "..." on narrow widths or larger Dynamic Type sizes.
+/// Lays views out next to each other and starts a new line when the next one doesn't fit. Nothing gets cut off on narrow
+/// screens or with large text, and the layout is only as wide as its longest line.
 public struct FlowChipLayout: Layout {
+    /// How shorter lines sit below longer ones: `.leading`, `.center` or `.trailing`.
+    public var alignment: HorizontalAlignment
     public var horizontalSpacing: CGFloat
     public var verticalSpacing: CGFloat
 
-    public init(horizontalSpacing: CGFloat = 6, verticalSpacing: CGFloat = 6) {
+    /// The lines SwiftUI asked for last. It asks for their size first and for the same lines again to place the views.
+    public struct Cache {
+        var width: CGFloat?
+        var lines: FlowLines?
+    }
+
+    public init(
+        alignment: HorizontalAlignment = .leading,
+        horizontalSpacing: CGFloat = 6,
+        verticalSpacing: CGFloat = 6
+    ) {
+        self.alignment = alignment
         self.horizontalSpacing = horizontalSpacing
         self.verticalSpacing = verticalSpacing
     }
 
-    public func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        let rows = computeRows(maxWidth: maxWidth, subviews: subviews)
-        var totalHeight: CGFloat = 0
-        var widestRow: CGFloat = 0
+    public func makeCache(subviews: Subviews) -> Cache { Cache() }
 
-        for (index, row) in rows.enumerated() {
-            if index > 0 {
-                totalHeight += verticalSpacing
-            }
-            totalHeight += row.height
-            widestRow = max(widestRow, row.width)
-        }
-        return CGSize(width: proposal.width ?? widestRow, height: totalHeight)
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        lines(of: subviews, within: proposal.width, cache: &cache).size
     }
 
     public func placeSubviews(
         in bounds: CGRect,
         proposal: ProposedViewSize,
         subviews: Subviews,
-        cache: inout ()
+        cache: inout Cache
     ) {
-        let rows = computeRows(maxWidth: bounds.width, subviews: subviews)
-        var currentY = bounds.minY
-
-        for row in rows {
-            var currentX = bounds.minX
-            for item in row.items {
-                let yOffset = (row.height - item.size.height) * 0.5
-                item.subview.place(
-                    at: CGPoint(x: currentX, y: currentY + yOffset),
-                    proposal: ProposedViewSize(item.size)
-                )
-                currentX += item.size.width + horizontalSpacing
-            }
-            currentY += row.height + verticalSpacing
+        // The bounds are as wide as the longest line, so the lines have to come from the width that was offered.
+        let lines = lines(of: subviews, within: proposal.width, cache: &cache)
+        let origins = lines.origins(in: bounds.width, indent: indent)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX + origins[index].x, y: bounds.minY + origins[index].y),
+                proposal: ProposedViewSize(lines.sizes[index])
+            )
         }
     }
 
-    private struct RowItem {
-        let subview: LayoutSubview
-        let size: CGSize
+    private var indent: CGFloat {
+        switch alignment {
+        case .center: 0.5
+        case .trailing: 1
+        default: 0
+        }
     }
 
-    private struct Row {
-        var items: [RowItem] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private func computeRows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
-        var rows: [Row] = []
-        var currentRow = Row()
-
-        for subview in subviews {
-            let idealSize = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
-            let clampedWidth = min(idealSize.width, maxWidth)
-            let itemSize = CGSize(width: clampedWidth, height: idealSize.height)
-
-            let projectedWidth = currentRow.items.isEmpty
-                ? itemSize.width
-                : currentRow.width + horizontalSpacing + itemSize.width
-
-            if !currentRow.items.isEmpty && projectedWidth > maxWidth {
-                rows.append(currentRow)
-                currentRow = Row()
-            }
-
-            if !currentRow.items.isEmpty {
-                currentRow.width += horizontalSpacing
-            }
-            currentRow.items.append(RowItem(subview: subview, size: itemSize))
-            currentRow.width += itemSize.width
-            currentRow.height = max(currentRow.height, itemSize.height)
+    private func lines(of subviews: Subviews, within width: CGFloat?, cache: inout Cache) -> FlowLines {
+        if let lines = cache.lines, cache.width == width { return lines }
+        let limit = width ?? .infinity
+        // With endless room, views that stretch would never end. They show the size they'd like to have instead.
+        let offer = ProposedViewSize(width: limit.isFinite ? limit : nil, height: nil)
+        let sizes = subviews.map { subview in
+            let size = subview.sizeThatFits(offer)
+            return CGSize(width: min(size.width, limit), height: size.height)
         }
-
-        if !currentRow.items.isEmpty {
-            rows.append(currentRow)
-        }
-        return rows
+        let spacing = CGSize(width: horizontalSpacing, height: verticalSpacing)
+        let lines = FlowLines(sizes: sizes, within: limit, spacing: spacing)
+        cache = Cache(width: width, lines: lines)
+        return lines
     }
 }

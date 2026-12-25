@@ -1,99 +1,77 @@
 import Foundation
-#if canImport(CoreHaptics)
-import CoreHaptics
-#endif
-#if canImport(UIKit)
+#if os(iOS)
 import UIKit
 #endif
 
+/// The taps and pulses that answer a touch. What makes them is kept and ready, because a tap that comes late feels broken.
+/// Devices that can't make them, and people who turned them off, get nothing.
 @MainActor
 public final class HapticsEngine {
     public static let shared = HapticsEngine()
 
-    #if canImport(CoreHaptics)
-    private var engine: CHHapticEngine?
+    private enum Feedback {
+        case done, tap, timerStart, undo
+    }
+
+    #if os(iOS)
+    private let click = UIImpactFeedbackGenerator(style: .rigid)
+    private let thump = UIImpactFeedbackGenerator(style: .heavy)
+    private let notice = UINotificationFeedbackGenerator()
+    private let celebration = CelebrationHaptics()
     #endif
 
     private init() {
-        prepareEngineIfSupported()
-    }
-
-    private func prepareEngineIfSupported() {
-        #if canImport(CoreHaptics)
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
-        do {
-            engine = try CHHapticEngine()
-            try engine?.start()
-            engine?.resetHandler = { [weak self] in
-                try? self?.engine?.start()
-            }
-        } catch {
-            engine = nil
+        #if os(iOS)
+        // The system stops everything here while the app is in the background.
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.prepare() }
         }
+        prepare()
         #endif
     }
 
-    /// Dopamine-rewarding two-stage mechanical latch + warm bloom on chore completion.
-    public func playCompletionCelebration() {
+    /// Wakes the hardware, so that the next touch is answered without a delay.
+    public func prepare() {
+        #if os(iOS)
         guard ADHOUSEDPreferences.shared.hapticsEnabled else { return }
-        #if canImport(CoreHaptics)
-        if CHHapticEngine.capabilitiesForHardware().supportsHaptics, let engine {
-            let click = CHHapticEvent(
-                eventType: .hapticTransient,
-                parameters: [
-                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.92),
-                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.85)
-                ],
-                relativeTime: 0
-            )
-            let bloom = CHHapticEvent(
-                eventType: .hapticContinuous,
-                parameters: [
-                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.55),
-                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.35)
-                ],
-                relativeTime: 0.06,
-                duration: 0.16
-            )
-            let finishPop = CHHapticEvent(
-                eventType: .hapticTransient,
-                parameters: [
-                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 1.0),
-                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.65)
-                ],
-                relativeTime: 0.22
-            )
-            if let pattern = try? CHHapticPattern(events: [click, bloom, finishPop], parameters: []),
-               let player = try? engine.makePlayer(with: pattern) {
-                try? engine.start()
-                try? player.start(atTime: CHHapticTimeImmediate)
-                return
-            }
+        click.prepare()
+        thump.prepare()
+        notice.prepare()
+        celebration.prepare()
+        #endif
+    }
+
+    /// A click, a short swell and a pop for a finished chore.
+    public func playCompletionCelebration() { play(.done) }
+
+    /// A light click for a choice.
+    public func playMechanicalTap() { play(.tap) }
+
+    /// A firm thump for a timer that starts.
+    public func playSprintStart() { play(.timerStart) }
+
+    /// A double pulse for something that's put back.
+    public func playUndoRewind() { play(.undo) }
+
+    private func play(_ feedback: Feedback) {
+        #if os(iOS)
+        guard ADHOUSEDPreferences.shared.hapticsEnabled else { return }
+        switch feedback {
+        case .done:
+            if !celebration.play() { notice.notificationOccurred(.success) }
+        case .tap:
+            click.impactOccurred(intensity: 0.8)
+        case .timerStart:
+            thump.impactOccurred()
+        case .undo:
+            notice.notificationOccurred(.warning)
         }
-        #endif
-        #if canImport(UIKit)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        #endif
-    }
-
-    public func playMechanicalTap() {
-        guard ADHOUSEDPreferences.shared.hapticsEnabled else { return }
-        #if canImport(UIKit)
-        UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.8)
-        #endif
-    }
-
-    public func playSprintStart() {
-        guard ADHOUSEDPreferences.shared.hapticsEnabled else { return }
-        #if canImport(UIKit)
-        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        #endif
-    }
-
-    public func playUndoRewind() {
-        guard ADHOUSEDPreferences.shared.hapticsEnabled else { return }
-        #if canImport(UIKit)
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        // The hardware rests after every use, and the next touch often follows within a second.
+        prepare()
         #endif
     }
 }

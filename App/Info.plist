@@ -6,10 +6,27 @@
 	<string>$(ADHOUSED_APP_GROUP)</string>
 	<key>ADHOUSEDCloudKitContainerEnabled</key>
 	<true/>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>ADHOUSED</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>ADHOUSED household</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.oxramos.adhoused.household</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -22,20 +39,74 @@
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>adhoused</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CKSharingSupported</key>
 	<true/>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Ad Housed</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>add housed</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>A D Housed</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>ay dee housed</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>ADHD Housed</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>ay dee aitch dee housed</string>
+		</dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>NSAlarmKitUsageDescription</key>
-	<string>ADHOUSED uses system alarms for critical evening reminders (like trash night or pet care) so due tasks cannot be missed.</string>
+	<string>Rings a real alarm for the chores you choose, such as trash night or a pet's medication, even in Silent mode or a Focus.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>ADHOUSED household</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.oxramos.adhoused.household</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>adhoused</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>UIAppFonts</key>
 	<array>
 		<string>OmarchyDisplay.ttf</string>
@@ -52,6 +123,7 @@
 	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>fetch</string>
 		<string>remote-notification</string>
 	</array>
 	<key>UILaunchScreen</key>

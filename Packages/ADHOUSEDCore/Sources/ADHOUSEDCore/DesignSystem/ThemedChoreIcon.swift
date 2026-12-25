@@ -1,247 +1,6 @@
 import SwiftUI
 
-// MARK: - Modern Stylized Vector & Duotone Chore Icon System
-
-public struct ChoreIconChoice: Identifiable, Hashable, Sendable {
-    public let id: String
-    public let label: String
-    public let pack: ChoreIconPack
-
-    public init(id: String, label: String, pack: ChoreIconPack) {
-        self.id = id
-        self.label = label
-        self.pack = pack
-    }
-}
-
-public enum ChoreIconPack: String, CaseIterable, Identifiable, Sendable {
-    case omarchyPixel      // Raw identifier preserved; now "Omarchy Cyber Vector"
-    case homeAndRooms
-    case petsPlantsOutdoor
-    case techLifeSelfCare
-    case expressiveEmoji
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .omarchyPixel: return "Omarchy Vector"
-        case .homeAndRooms: return "Home & Cleaning"
-        case .petsPlantsOutdoor: return "Pets & Botanicals"
-        case .techLifeSelfCare: return "Desk & Self-Care"
-        case .expressiveEmoji: return "Expressive Emoji"
-        }
-    }
-}
-
-public enum ChoreIconCatalog {
-    public static let allChoices: [ChoreIconChoice] = [
-        // 1. Bespoke Modern Stylized Omarchy & Geometric Vector Glyphs
-        .init(id: "omarchy:prism", label: "Omarchy Prism", pack: .omarchyPixel),
-        .init(id: "omarchy:arch", label: "Faceted Peak", pack: .omarchyPixel),
-        .init(id: "omarchy:terminal", label: "Terminal >_", pack: .omarchyPixel),
-        .init(id: "omarchy:ghost", label: "Ghostty", pack: .omarchyPixel),
-        .init(id: "omarchy:spark", label: "Star Spark", pack: .omarchyPixel),
-        .init(id: "omarchy:dishes", label: "Clean Dishes", pack: .omarchyPixel),
-        .init(id: "omarchy:mug", label: "Coffee / Tea", pack: .omarchyPixel),
-        .init(id: "omarchy:fridge", label: "Fridge Reset", pack: .omarchyPixel),
-        .init(id: "omarchy:trash", label: "Curb Bin", pack: .omarchyPixel),
-        .init(id: "omarchy:droplet", label: "Hydro Drop", pack: .omarchyPixel),
-        .init(id: "omarchy:shower", label: "Rain Shower", pack: .omarchyPixel),
-        .init(id: "omarchy:bed", label: "Platform Bed", pack: .omarchyPixel),
-        .init(id: "omarchy:sofa", label: "Lounge Sofa", pack: .omarchyPixel),
-        .init(id: "omarchy:washer", label: "Drum Washer", pack: .omarchyPixel),
-        .init(id: "omarchy:hanger", label: "Wardrobe", pack: .omarchyPixel),
-        .init(id: "omarchy:broom", label: "Sweep", pack: .omarchyPixel),
-        .init(id: "omarchy:plant", label: "Botanical", pack: .omarchyPixel),
-        .init(id: "omarchy:cat", label: "Origami Cat", pack: .omarchyPixel),
-        .init(id: "omarchy:dog", label: "Modern Hound", pack: .omarchyPixel),
-        .init(id: "omarchy:paw", label: "Pet Care", pack: .omarchyPixel),
-        .init(id: "omarchy:desk", label: "Workstation", pack: .omarchyPixel),
-        .init(id: "omarchy:wave", label: "Kanagawa", pack: .omarchyPixel),
-        .init(id: "omarchy:pill", label: "Meds Capsule", pack: .omarchyPixel),
-        .init(id: "omarchy:cart", label: "Market Tote", pack: .omarchyPixel),
-        .init(id: "omarchy:mail", label: "Inbox / Bills", pack: .omarchyPixel),
-        .init(id: "omarchy:bolt", label: "Quick Voltage", pack: .omarchyPixel),
-        .init(id: "omarchy:heart", label: "Vitality", pack: .omarchyPixel),
-        .init(id: "omarchy:terminal_home", label: "Home Node", pack: .omarchyPixel),
-
-        // 2. Home & Cleaning Duotone SF Symbols
-        .init(id: "sparkles", label: "Sparkles", pack: .homeAndRooms),
-        .init(id: "dishwasher.fill", label: "Dishwasher", pack: .homeAndRooms),
-        .init(id: "sink.fill", label: "Sink", pack: .homeAndRooms),
-        .init(id: "refrigerator.fill", label: "Fridge", pack: .homeAndRooms),
-        .init(id: "fork.knife", label: "Kitchen", pack: .homeAndRooms),
-        .init(id: "cup.and.saucer.fill", label: "Coffee / Tea", pack: .homeAndRooms),
-        .init(id: "mug.fill", label: "Mug", pack: .homeAndRooms),
-        .init(id: "frying.pan.fill", label: "Cookware", pack: .homeAndRooms),
-        .init(id: "waterbottle.fill", label: "Hydration", pack: .homeAndRooms),
-        .init(id: "shower.fill", label: "Shower", pack: .homeAndRooms),
-        .init(id: "bathtub.fill", label: "Bathtub", pack: .homeAndRooms),
-        .init(id: "toilet.fill", label: "Bath Reset", pack: .homeAndRooms),
-        .init(id: "bed.double.fill", label: "Bedsheets", pack: .homeAndRooms),
-        .init(id: "sofa.fill", label: "Living Room", pack: .homeAndRooms),
-        .init(id: "lamp.floor.fill", label: "Lighting", pack: .homeAndRooms),
-        .init(id: "washer.fill", label: "Washer", pack: .homeAndRooms),
-        .init(id: "dryer.fill", label: "Dryer", pack: .homeAndRooms),
-        .init(id: "tshirt.fill", label: "Laundry", pack: .homeAndRooms),
-        .init(id: "hanger", label: "Closet", pack: .homeAndRooms),
-        .init(id: "cabinet.fill", label: "Organizer", pack: .homeAndRooms),
-        .init(id: "fanblades.fill", label: "Air / Vacuum", pack: .homeAndRooms),
-        .init(id: "drop.triangle.fill", label: "Mop Floors", pack: .homeAndRooms),
-        .init(id: "trash.fill", label: "Trash", pack: .homeAndRooms),
-        .init(id: "arrow.up.bin.fill", label: "Curb Bins", pack: .homeAndRooms),
-
-        // 3. Pets, Botanicals & Outdoors
-        .init(id: "leaf.fill", label: "Plants", pack: .petsPlantsOutdoor),
-        .init(id: "camera.macro", label: "Blooms", pack: .petsPlantsOutdoor),
-        .init(id: "tree.fill", label: "Garden", pack: .petsPlantsOutdoor),
-        .init(id: "pawprint.fill", label: "Pet Care", pack: .petsPlantsOutdoor),
-        .init(id: "cat.fill", label: "Cat", pack: .petsPlantsOutdoor),
-        .init(id: "dog.fill", label: "Dog", pack: .petsPlantsOutdoor),
-        .init(id: "tray.full.fill", label: "Litter Box", pack: .petsPlantsOutdoor),
-        .init(id: "fish.fill", label: "Aquarium", pack: .petsPlantsOutdoor),
-        .init(id: "bird.fill", label: "Bird", pack: .petsPlantsOutdoor),
-        .init(id: "car.fill", label: "Car", pack: .petsPlantsOutdoor),
-        .init(id: "bicycle", label: "Cycle", pack: .petsPlantsOutdoor),
-        .init(id: "sun.max.fill", label: "Daylight", pack: .petsPlantsOutdoor),
-
-        // 4. Desk, Self-Care & Life Admin
-        .init(id: "desktopcomputer", label: "Workstation", pack: .techLifeSelfCare),
-        .init(id: "laptopcomputer", label: "Laptop", pack: .techLifeSelfCare),
-        .init(id: "keyboard.fill", label: "Keyboard", pack: .techLifeSelfCare),
-        .init(id: "gamecontroller.fill", label: "Console", pack: .techLifeSelfCare),
-        .init(id: "pills.fill", label: "Vitamins / Meds", pack: .techLifeSelfCare),
-        .init(id: "heart.fill", label: "Self-Care", pack: .techLifeSelfCare),
-        .init(id: "dumbbell.fill", label: "Movement", pack: .techLifeSelfCare),
-        .init(id: "cart.fill", label: "Groceries", pack: .techLifeSelfCare),
-        .init(id: "creditcard.fill", label: "Bills / Admin", pack: .techLifeSelfCare),
-        .init(id: "envelope.open.fill", label: "Mail", pack: .techLifeSelfCare),
-        .init(id: "backpack.fill", label: "Bag Reset", pack: .techLifeSelfCare),
-        .init(id: "book.fill", label: "Reading", pack: .techLifeSelfCare),
-
-        // 5. Expressive Emoji Icons
-        .init(id: "emoji:🧹", label: "Broom", pack: .expressiveEmoji),
-        .init(id: "emoji:🧺", label: "Laundry", pack: .expressiveEmoji),
-        .init(id: "emoji:🍽️", label: "Dishes", pack: .expressiveEmoji),
-        .init(id: "emoji:🧽", label: "Sponge", pack: .expressiveEmoji),
-        .init(id: "emoji:🫧", label: "Bubbles", pack: .expressiveEmoji),
-        .init(id: "emoji:🪴", label: "Potted Plant", pack: .expressiveEmoji),
-        .init(id: "emoji:🐈‍⬛", label: "Black Cat", pack: .expressiveEmoji),
-        .init(id: "emoji:🐕", label: "Dog", pack: .expressiveEmoji),
-        .init(id: "emoji:🛏️", label: "Bed", pack: .expressiveEmoji),
-        .init(id: "emoji:🛋️", label: "Couch", pack: .expressiveEmoji),
-        .init(id: "emoji:☕", label: "Coffee", pack: .expressiveEmoji),
-        .init(id: "emoji:🗑️", label: "Trash", pack: .expressiveEmoji),
-        .init(id: "emoji:🛒", label: "Groceries", pack: .expressiveEmoji),
-        .init(id: "emoji:💊", label: "Meds", pack: .expressiveEmoji),
-        .init(id: "emoji:💻", label: "Laptop", pack: .expressiveEmoji),
-        .init(id: "emoji:🧘", label: "Calm", pack: .expressiveEmoji)
-    ]
-
-    public static func choices(for pack: ChoreIconPack) -> [ChoreIconChoice] {
-        allChoices.filter { $0.pack == pack }
-    }
-
-    /// Maps standard SF Symbols automatically to modern stylized Omarchy vector glyphs when Omarchy vector mode is active.
-    public static func mappedOmarchyGlyphKey(for symbol: String) -> String? {
-        if symbol.hasPrefix("omarchy:") {
-            return String(symbol.dropFirst("omarchy:".count))
-        }
-        switch symbol {
-        case "dishwasher.fill", "fork.knife", "sink.fill", "frying.pan.fill":
-            return "dishes"
-        case "cup.and.saucer.fill", "mug.fill", "waterbottle.fill":
-            return "mug"
-        case "refrigerator.fill":
-            return "fridge"
-        case "trash.fill", "arrow.up.bin.fill":
-            return "trash"
-        case "shower.fill", "bathtub.fill":
-            return "shower"
-        case "toilet.fill", "drop.fill", "spigot.fill":
-            return "droplet"
-        case "bed.double.fill", "moon.stars.fill":
-            return "bed"
-        case "sofa.fill", "lamp.floor.fill":
-            return "sofa"
-        case "washer.fill", "dryer.fill":
-            return "washer"
-        case "tshirt.fill", "hanger", "cabinet.fill":
-            return "hanger"
-        case "fanblades.fill", "drop.triangle.fill", "wind":
-            return "broom"
-        case "leaf.fill", "camera.macro", "tree.fill":
-            return "plant"
-        case "cat.fill", "tray.full.fill":
-            return "cat"
-        case "dog.fill":
-            return "dog"
-        case "pawprint.fill", "comb.fill", "fish.fill", "bird.fill":
-            return "paw"
-        case "desktopcomputer", "laptopcomputer", "keyboard.fill", "gamecontroller.fill":
-            return "desk"
-        case "pills.fill":
-            return "pill"
-        case "cart.fill", "backpack.fill":
-            return "cart"
-        case "envelope.open.fill", "envelope.fill", "creditcard.fill":
-            return "mail"
-        case "bolt.fill":
-            return "bolt"
-        case "heart.fill", "heart.text.square.fill":
-            return "heart"
-        case "house.fill":
-            return "terminal_home"
-        case "sparkles", "sparkles.rectangle.stack.fill", "aqi.medium", "plus.square.on.square":
-            return "spark"
-        case "icloud.and.arrow.up.fill":
-            return "prism"
-        default:
-            return nil
-        }
-    }
-
-    /// Fallback SF Symbol for compact Lock Screen / Dynamic Island contexts where only system symbols fit.
-    public static func fallbackSystemSymbol(for iconString: String) -> String {
-        if iconString.hasPrefix("omarchy:") {
-            let key = String(iconString.dropFirst("omarchy:".count))
-            switch key {
-            case "dishes": return "dishwasher.fill"
-            case "mug": return "mug.fill"
-            case "fridge": return "refrigerator.fill"
-            case "trash": return "trash.fill"
-            case "droplet": return "drop.fill"
-            case "shower": return "shower.fill"
-            case "bed": return "bed.double.fill"
-            case "sofa": return "sofa.fill"
-            case "washer": return "washer.fill"
-            case "hanger": return "hanger"
-            case "broom": return "sparkles"
-            case "plant": return "leaf.fill"
-            case "cat": return "cat.fill"
-            case "dog": return "dog.fill"
-            case "paw": return "pawprint.fill"
-            case "desk": return "desktopcomputer"
-            case "terminal", "ghost", "arch", "prism": return "terminal.fill"
-            case "wave": return "water.waves"
-            case "pill": return "pills.fill"
-            case "cart": return "cart.fill"
-            case "mail": return "envelope.fill"
-            case "bolt": return "bolt.fill"
-            case "heart": return "heart.fill"
-            case "terminal_home": return "house.fill"
-            default: return "sparkles"
-            }
-        }
-        if iconString.hasPrefix("emoji:") {
-            return "sparkles"
-        }
-        return iconString
-    }
-}
-
-// MARK: - Sleek Modern Stylized Vector & Duotone Glyph Renderer (24×24 Bezier Space)
+// MARK: - Omarchy vector glyphs (24×24 Bezier space)
 
 public struct StylizedVectorGlyphView: View {
     public let glyphKey: String
@@ -808,29 +567,9 @@ public struct StylizedVectorGlyphView: View {
     }
 }
 
-/// Backward-compatible wrapper so any existing call sites seamlessly render sleek vector glyphs instead of 8-bit pixels.
-public struct OmarchyPixelGlyphView: View {
-    public let glyphKey: String
-    public let color: Color
-    public var pixelSize: CGFloat
+// MARK: - Icon badge
 
-    public init(glyphKey: String, color: Color, pixelSize: CGFloat = 2.0) {
-        self.glyphKey = glyphKey
-        self.color = color
-        self.pixelSize = pixelSize
-    }
-
-    public var body: some View {
-        StylizedVectorGlyphView(
-            glyphKey: glyphKey,
-            primaryColor: color,
-            glyphSize: pixelSize * 11.2
-        )
-    }
-}
-
-// MARK: - Unified Theme-Aware Chore & Room Icon Container
-
+/// A chore or room icon on a tinted tile, for places that show no freshness (pickers, headers, the catalog).
 public struct ChoreIconBadgeView: View {
     @Environment(\.adhousedTheme) private var theme
     public let iconSymbol: String
@@ -850,200 +589,43 @@ public struct ChoreIconBadgeView: View {
         self.styleOverride = styleOverride
     }
 
-    private var effectiveStyle: IconStylePreference {
-        let pref = styleOverride ?? ADHOUSEDPreferences.shared.iconStylePreference
-        if pref != .autoTheme {
-            return pref
-        }
-        if theme.isTerminalHUD {
-            return .omarchyPixelHUD
-        }
-        if theme.preset.isQuietMinimalFamily {
-            return .minimalOutline
-        }
-        if theme.usesHardOffsetShadow {
-            return .boldBadge
-        }
-        return .softMedallion
-    }
-
     public var body: some View {
-        let style = effectiveStyle
-        let radius: CGFloat = {
-            switch style {
-            case .omarchyPixelHUD: return max(6, size * 0.22)
-            case .minimalOutline: return size * 0.26
-            case .softMedallion: return size * 0.30
-            case .boldBadge: return size * 0.25
-            case .autoTheme: return size * 0.27
-            }
-        }()
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let style = IconStylePreference.current(in: theme, override: styleOverride)
+        let isFilled = style == .boldBadge
+        let cornerRatio = style == .omarchyPixelHUD ? 0.22 : 0.3
+        let shape = RoundedRectangle(cornerRadius: size * cornerRatio, style: .continuous)
 
         ZStack {
+            shape.fill(isFilled ? tint : tint.opacity(theme.isDark ? 0.18 : 0.12))
             switch style {
-            case .omarchyPixelHUD:
-                // Anodized dark/tonal glass tile + 45deg dual-gradient precision rim + subtle ambient glow
-                shape
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                theme.cardElevatedSurface,
-                                theme.canvasSecondary.opacity(theme.isDark ? 0.96 : 0.85)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay {
-                        shape
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        tint.opacity(theme.isDark ? 0.22 : 0.14),
-                                        Color.clear
-                                    ],
-                                    center: .topLeading,
-                                    startRadius: 1,
-                                    endRadius: size * 0.85
-                                )
-                            )
-                    }
-                    .overlay {
-                        shape
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        tint.opacity(0.75),
-                                        theme.accentSecondary.opacity(0.42)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.15
-                            )
-                    }
-
-            case .minimalOutline:
-                shape
-                    .fill(tint.opacity(theme.isDark ? 0.10 : 0.07))
-                    .overlay {
-                        shape
-                            .strokeBorder(tint.opacity(0.28), lineWidth: 1.0)
-                    }
-
+            case .omarchyPixelHUD, .minimalOutline:
+                shape.strokeBorder(tint.opacity(0.45), lineWidth: 1)
             case .boldBadge:
-                shape
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                tint,
-                                tint.opacity(0.84)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay {
-                        shape
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.22), Color.clear],
-                                    startPoint: .top,
-                                    endPoint: .center
-                                )
-                            )
-                    }
-                    .overlay {
-                        shape
-                            .strokeBorder(theme.borderInk, lineWidth: theme.usesHardOffsetShadow ? 1.6 : 1.0)
-                    }
-
+                shape.strokeBorder(theme.borderInk, lineWidth: theme.usesHardOffsetShadow ? 1.6 : 0)
             case .softMedallion, .autoTheme:
-                // Duotone layered glass medallion
-                shape
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                tint.opacity(theme.isDark ? 0.24 : 0.17),
-                                tint.opacity(theme.isDark ? 0.10 : 0.06)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay {
-                        shape
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(theme.isDark ? 0.16 : 0.65),
-                                        tint.opacity(0.22)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 0.95
-                            )
-                    }
+                EmptyView()
             }
-
-            glyphContent(for: style)
+            ChoreGlyph(
+                iconSymbol: iconSymbol,
+                color: isFilled ? Color.idealForeground(on: tint) : tint,
+                size: size * 0.48,
+                styleOverride: styleOverride
+            )
         }
         .frame(width: size, height: size)
-        .shadow(
-            color: style == .omarchyPixelHUD && theme.isDark
-                ? tint.opacity(0.14)
-                : Color.clear,
-            radius: 4,
-            x: 0,
-            y: 1.5
-        )
+        .accessibilityHidden(true)
     }
+}
 
-    @ViewBuilder
-    private func glyphContent(for style: IconStylePreference) -> some View {
-        let fgColor: Color = (style == .boldBadge) ? .white : tint
-        let secColor: Color = (style == .boldBadge) ? Color.white.opacity(0.85) : theme.accentSecondary
-
-        if iconSymbol.hasPrefix("emoji:") {
-            let emoji = String(iconSymbol.dropFirst("emoji:".count))
-            Text(emoji)
-                .font(.system(size: size * 0.48))
-        } else if iconSymbol.hasPrefix("omarchy:") {
-            let key = String(iconSymbol.dropFirst("omarchy:".count))
-            StylizedVectorGlyphView(
-                glyphKey: key,
-                primaryColor: fgColor,
-                secondaryColor: secColor,
-                glyphSize: size * 0.56
-            )
-        } else if style == .omarchyPixelHUD,
-                  let mappedKey = ChoreIconCatalog.mappedOmarchyGlyphKey(for: iconSymbol) {
-            StylizedVectorGlyphView(
-                glyphKey: mappedKey,
-                primaryColor: fgColor,
-                secondaryColor: secColor,
-                glyphSize: size * 0.56
-            )
-        } else {
-            Image(systemName: iconSymbol)
-                .symbolRenderingMode(.hierarchical)
-                .font(.system(
-                    size: size * 0.44,
-                    weight: style == .minimalOutline ? .medium : .semibold
-                ))
-                .foregroundStyle(
-                    style == .boldBadge
-                        ? AnyShapeStyle(Color.white)
-                        : AnyShapeStyle(
-                            LinearGradient(
-                                colors: [fgColor, fgColor.opacity(0.82)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                )
-        }
+extension IconStylePreference {
+    /// The style to draw an icon with. "Match theme" means something else in each family of themes.
+    @MainActor
+    public static func current(in theme: ADHOUSEDThemeTokens, override: IconStylePreference? = nil) -> IconStylePreference {
+        let preference = override ?? ADHOUSEDPreferences.shared.iconStylePreference
+        if preference != .autoTheme { return preference }
+        if theme.isTerminalHUD { return .omarchyPixelHUD }
+        if theme.preset.isQuietMinimalFamily { return .minimalOutline }
+        if theme.usesHardOffsetShadow { return .boldBadge }
+        return .softMedallion
     }
 }

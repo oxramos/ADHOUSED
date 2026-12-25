@@ -1,328 +1,202 @@
 import Foundation
+import SwiftData
 import UserNotifications
 
-public struct PlannedNagSlot: Sendable, Equatable, Identifiable {
-    public var id: String { "\(taskID.uuidString)-\(Int(fireDate.timeIntervalSince1970))" }
-    public let taskID: UUID
-    public let taskTitle: String
-    public let roomTitle: String
-    public let fireDate: Date
-    public let sequenceIndex: Int
-    public let nagIntervalMinutes: Int
-    public let estimatedMinutes: Int
-    public let intensityTier: ReminderIntensityTier
-
-    public init(
-        taskID: UUID,
-        taskTitle: String,
-        roomTitle: String,
-        fireDate: Date,
-        sequenceIndex: Int,
-        nagIntervalMinutes: Int,
-        estimatedMinutes: Int,
-        intensityTier: ReminderIntensityTier
-    ) {
-        self.taskID = taskID
-        self.taskTitle = taskTitle
-        self.roomTitle = roomTitle
-        self.fireDate = fireDate
-        self.sequenceIndex = sequenceIndex
-        self.nagIntervalMinutes = nagIntervalMinutes
-        self.estimatedMinutes = estimatedMinutes
-        self.intensityTier = intensityTier
-    }
-}
-
-public enum NagNotificationConstants {
-    public static let categoryIdentifier = "ADHOUSED_CHORE_NAG"
-    public static let actionComplete = "ADHOUSED_ACTION_COMPLETE"
-    public static let actionPause1Hour = "ADHOUSED_ACTION_PAUSE_1H"
-    public static let actionAway3Hours = "ADHOUSED_ACTION_AWAY_3H"
-    public static let requestPrefix = "adhoused.nag."
-    /// Keep safely below iOS's 64 pending local notification limit per app.
-    public static let maxBudgetSlots = 56
-}
-
-public enum NagSlotPlanner {
-    /// Deterministically computes the rolling notification cascade across all actionable tasks
-    /// for the active household member, respecting Awake Hours, Timed "Away / Busy" pauses,
-    /// and scheduled or active Vacation / Break Date & Time windows.
-    public static func computeSlots(
-        tasks: [ChoreTask],
-        household: Household?,
-        activeMemberID: UUID?,
-        vacationBreaks: [VacationBreakWindow]? = nil,
-        maxSlots: Int = NagNotificationConstants.maxBudgetSlots,
-        horizonHours: Int = 36,
-        now: Date = .now,
-        calendar: Calendar = .current
-    ) -> [PlannedNagSlot] {
-        let awakeStart = household?.awakeStartMinutes ?? (8 * 60 + 30)
-        let awakeEnd = max(awakeStart + 60, household?.awakeEndMinutes ?? (21 * 60 + 30))
-        let globalPauseUntil = household?.awayPauseUntil
-        let resolvedBreaks = (vacationBreaks ?? ADHOUSEDPreferences.shared.activeOrUpcomingVacationBreaks(at: now))
-            .filter { $0.endDate > now }
-            .sorted { $0.startDate < $1.startDate }
-
-        let horizonEnd = now.addingTimeInterval(Double(horizonHours) * 3600.0)
-        var candidates: [PlannedNagSlot] = []
-
-        for task in tasks where !task.isArchived && task.remindersEnabled {
-            guard task.isActionable(forMemberID: activeMemberID) else { continue }
-            // Evaluate raw snapshot without active break override so slots immediately after a break ends are still planned if within horizon
-            let rawSnap = FreshnessCalculator.snapshot(for: task, now: now, activeVacationBreak: nil, calendar: calendar)
-
-            // Only schedule nag cascades for tasks actionable today (or whose due date falls inside horizon)
-            guard rawSnap.isActionableToday || rawSnap.dueDate <= horizonEnd else { continue }
-
-            let intervalSec = Double(max(15, task.nagIntervalMinutes)) * 60.0
-            var earliestStart = max(now.addingTimeInterval(60), rawSnap.isActionableToday ? now.addingTimeInterval(intervalSec) : rawSnap.dueDate)
-
-            if let taskPause = task.pausedUntil, taskPause > earliestStart {
-                earliestStart = taskPause
-            }
-            if let globalPause = globalPauseUntil, globalPause > earliestStart {
-                earliestStart = globalPause
-            }
-            if let deferred = task.deferredUntilDate, deferred > earliestStart {
-                earliestStart = deferred
-            }
-
-            var cursor = advancePastVacationBreaks(
-                date: clampToAwakeWindow(
-                    date: earliestStart,
-                    awakeStartMinutes: awakeStart,
-                    awakeEndMinutes: awakeEnd,
-                    calendar: calendar
-                ),
-                breaks: resolvedBreaks,
-                awakeStartMinutes: awakeStart,
-                awakeEndMinutes: awakeEnd,
-                calendar: calendar
-            )
-
-            var seq = 1
-            while cursor <= horizonEnd && seq <= 24 {
-                candidates.append(
-                    PlannedNagSlot(
-                        taskID: task.id,
-                        taskTitle: task.title,
-                        roomTitle: task.room.title,
-                        fireDate: cursor,
-                        sequenceIndex: seq,
-                        nagIntervalMinutes: task.nagIntervalMinutes,
-                        estimatedMinutes: task.estimatedMinutes,
-                        intensityTier: task.intensityTier
-                    )
-                )
-                seq += 1
-                let nextRaw = cursor.addingTimeInterval(intervalSec)
-                cursor = advancePastVacationBreaks(
-                    date: clampToAwakeWindow(
-                        date: nextRaw,
-                        awakeStartMinutes: awakeStart,
-                        awakeEndMinutes: awakeEnd,
-                        calendar: calendar
-                    ),
-                    breaks: resolvedBreaks,
-                    awakeStartMinutes: awakeStart,
-                    awakeEndMinutes: awakeEnd,
-                    calendar: calendar
-                )
-            }
-        }
-
-        // Chronological sort so soonest alerts across ALL due tasks always get guaranteed slots in iOS's 64-slot queue
-        candidates.sort { lhs, rhs in
-            if abs(lhs.fireDate.timeIntervalSince(rhs.fireDate)) > 1 {
-                return lhs.fireDate < rhs.fireDate
-            }
-            return lhs.intensityTier.rawValue > rhs.intensityTier.rawValue
-        }
-
-        return Array(candidates.prefix(maxSlots))
-    }
-
-    /// Advances any notification fire time that lands inside an active or scheduled Vacation/Break window
-    /// to the end of that break (clamped to the user's Awake Hours).
-    public static func advancePastVacationBreaks(
-        date: Date,
-        breaks: [VacationBreakWindow],
-        awakeStartMinutes: Int,
-        awakeEndMinutes: Int,
-        calendar: Calendar
-    ) -> Date {
-        var current = date
-        var didAdvance = true
-        var guardIterations = 0
-        while didAdvance && guardIterations < 16 {
-            didAdvance = false
-            guardIterations += 1
-            for brk in breaks {
-                if current >= brk.startDate && current < brk.endDate {
-                    current = clampToAwakeWindow(
-                        date: brk.endDate,
-                        awakeStartMinutes: awakeStartMinutes,
-                        awakeEndMinutes: awakeEndMinutes,
-                        calendar: calendar
-                    )
-                    didAdvance = true
-                }
-            }
-        }
-        return current
-    }
-
-    public static func clampToAwakeWindow(
-        date: Date,
-        awakeStartMinutes: Int,
-        awakeEndMinutes: Int,
-        calendar: Calendar
-    ) -> Date {
-        let dayStart = calendar.startOfDay(for: date)
-        let minsFromMidnight = Int(date.timeIntervalSince(dayStart) / 60.0)
-
-        if minsFromMidnight < awakeStartMinutes {
-            return dayStart.addingTimeInterval(Double(awakeStartMinutes * 60))
-        }
-        if minsFromMidnight > awakeEndMinutes {
-            let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
-            return nextDay.addingTimeInterval(Double(awakeStartMinutes * 60))
-        }
-        return date
-    }
-
-    public static func notificationCopy(for slot: PlannedNagSlot) -> (title: String, body: String) {
-        let title: String
-        if slot.sequenceIndex == 1 {
-            title = "Due Today: \(slot.taskTitle)"
-        } else if slot.sequenceIndex <= 3 {
-            title = "Friendly Reminder (\(slot.estimatedMinutes)m): \(slot.taskTitle)"
-        } else {
-            title = "Still Open: \(slot.taskTitle)"
-        }
-
-        let intervalPhrase = ChoreTask.humanIntervalText(forMinutes: slot.nagIntervalMinutes, prefix: "Reminds every ")
-        let body = "\(slot.roomTitle) · ~\(slot.estimatedMinutes) min · \(intervalPhrase) until marked Done."
-        return (title, body)
-    }
-}
-
+/// Hands planned reminders to the system and takes back whatever no longer applies.
 @MainActor
 public final class NagBudgetScheduler {
     public static let shared = NagBudgetScheduler()
-    public private(set) var scheduledSlotCount: Int = 0
 
     private init() {}
 
-    private var canAccessNotificationCenter: Bool {
+    /// The notification center only exists inside an app or extension, not in unit tests.
+    static var canAccessNotificationCenter: Bool {
         guard Bundle.main.bundleIdentifier != nil else { return false }
         let path = Bundle.main.bundlePath
         return path.hasSuffix(".app") || path.hasSuffix(".appex")
     }
 
-    public func registerInteractiveCategories() {
-        guard canAccessNotificationCenter else { return }
-        let center = UNUserNotificationCenter.current()
-        let doneAction = UNNotificationAction(
-            identifier: NagNotificationConstants.actionComplete,
-            title: "✓ Mark Done",
-            options: [.authenticationRequired]
-        )
-        let pause1hAction = UNNotificationAction(
-            identifier: NagNotificationConstants.actionPause1Hour,
-            title: "⏸ Pause 1h",
-            options: []
-        )
-        let away3hAction = UNNotificationAction(
-            identifier: NagNotificationConstants.actionAway3Hours,
-            title: "🏠 Away — Pause 3h",
-            options: []
-        )
+    private var center: UNUserNotificationCenter { .current() }
 
-        let category = UNNotificationCategory(
-            identifier: NagNotificationConstants.categoryIdentifier,
-            actions: [doneAction, pause1hAction, away3hAction],
-            intentIdentifiers: [],
-            options: [.customDismissAction]
-        )
-        center.setNotificationCategories([category])
+    // MARK: Permission
+
+    public func registerInteractiveCategories() {
+        guard Self.canAccessNotificationCenter else { return }
+        center.setNotificationCategories(ReminderCategories.all)
     }
 
     public func requestNotificationAuthorization() async -> Bool {
-        guard canAccessNotificationCenter else { return false }
+        guard Self.canAccessNotificationCenter else { return false }
         do {
-            let granted = try await UNUserNotificationCenter.current().requestAuthorization(
-                options: [.alert, .sound, .badge]
+            // The last option adds a link from iOS Settings to the app's own reminder settings.
+            return try await center.requestAuthorization(
+                options: [.alert, .sound, .badge, .providesAppNotificationSettings]
             )
-            registerInteractiveCategories()
-            return granted
         } catch {
             return false
         }
     }
 
-    public func applySchedule(slots: [PlannedNagSlot], now: Date = .now, calendar: Calendar = .current) async {
-        guard canAccessNotificationCenter else {
-            scheduledSlotCount = slots.count
-            return
-        }
-        let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests()
-        let existingNagIDs = pending
-            .map(\.identifier)
-            .filter { $0.hasPrefix(NagNotificationConstants.requestPrefix) }
-
-        if !existingNagIDs.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: existingNagIDs)
-        }
-
-        var scheduled = 0
-        for slot in slots where slot.fireDate > now.addingTimeInterval(5) {
-            let copy = NagSlotPlanner.notificationCopy(for: slot)
-            let content = UNMutableNotificationContent()
-            content.title = copy.title
-            content.body = copy.body
-            content.sound = .default
-            content.categoryIdentifier = NagNotificationConstants.categoryIdentifier
-            content.interruptionLevel = .timeSensitive
-            content.relevanceScore = slot.intensityTier == .cutoffSystemAlarm ? 1.0 : 0.85
-            content.userInfo = [
-                "taskID": slot.taskID.uuidString,
-                "sequenceIndex": slot.sequenceIndex
-            ]
-
-            let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: slot.fireDate)
-            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-            let request = UNNotificationRequest(
-                identifier: "\(NagNotificationConstants.requestPrefix)\(slot.id)",
-                content: content,
-                trigger: trigger
-            )
-            try? await center.add(request)
-            scheduled += 1
-        }
-        scheduledSlotCount = scheduled
+    /// Adds what is new in this version to a permission given earlier. That doesn't ask the person anything.
+    public func renewAuthorization() async {
+        guard Self.canAccessNotificationCenter, await isAuthorized() else { return }
+        _ = await requestNotificationAuthorization()
     }
 
-    /// Fires a live demonstration Time-Sensitive notification in 3 seconds so users can test Lock Screen actions immediately.
-    public func scheduleTestPing(for task: ChoreTask) async {
-        guard canAccessNotificationCenter else { return }
-        registerInteractiveCategories()
-        let content = UNMutableNotificationContent()
-        content.title = "Persistent Ping Preview: \(task.title)"
-        content.body = "Long-press this banner on your Lock Screen to test [✓ Mark Done], [⏸ Pause 1h], or [🏠 Away 3h]!"
-        content.sound = .default
-        content.categoryIdentifier = NagNotificationConstants.categoryIdentifier
-        content.interruptionLevel = .timeSensitive
-        content.userInfo = ["taskID": task.id.uuidString]
+    // MARK: Planned reminders
 
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)
-        let req = UNNotificationRequest(
-            identifier: "adhoused.test.\(UUID().uuidString)",
-            content: content,
-            trigger: trigger
+    /// Makes the scheduled reminders match the plan and returns the ones that are going to arrive. Reminders that
+    /// haven't changed aren't touched.
+    func schedule(
+        _ slots: [PlannedNagSlot],
+        showsBadge: Bool,
+        now: Date,
+        calendar: Calendar
+    ) async -> [PlannedNagSlot] {
+        guard Self.canAccessNotificationCenter else { return [] }
+        // Too close to now, a reminder could be in the past by the time the system looks at it.
+        let upcoming = await isAuthorized() ? slots.filter { $0.fireDate > now.addingTimeInterval(5) } : []
+        let wantedIDs = Set(upcoming.map(Self.identifier))
+
+        var scheduled: [String: String] = [:]
+        for request in await center.pendingNotificationRequests()
+        where request.identifier.hasPrefix(NagNotificationConstants.requestPrefix) {
+            scheduled[request.identifier] = ReminderContent.fingerprint(in: request.content) ?? ""
+        }
+        center.removePendingNotificationRequests(withIdentifiers: scheduled.keys.filter { !wantedIDs.contains($0) })
+
+        for slot in upcoming {
+            let content = ReminderContent.content(for: slot, showsBadge: showsBadge, calendar: calendar)
+            let identifier = Self.identifier(for: slot)
+            guard scheduled[identifier] != ReminderContent.fingerprint(in: content) else { continue }
+            let moment = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: slot.fireDate)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: moment, repeats: false)
+            try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+        }
+        return upcoming
+    }
+
+    /// Removes reminders that are on the Lock Screen but no longer true, and all but the latest about the same chores.
+    func clearDelivered(exceptAbout choreIDs: Set<UUID>) async {
+        guard Self.canAccessNotificationCenter else { return }
+        var seen: Set<[UUID]> = []
+        let outdated = await center.deliveredNotifications()
+            .filter { Self.isAboutChores($0.request.identifier) }
+            .sorted { $0.date > $1.date }
+            .filter { notification in
+                let payload = ReminderPayload(userInfo: notification.request.content.userInfo)
+                let isTrue = payload.isWeeklySummary
+                    ? payload.choreIDs.contains(where: choreIDs.contains)
+                    : payload.choreIDs.allSatisfy(choreIDs.contains)
+                return !isTrue || !seen.insert(payload.choreIDs).inserted
+            }
+        center.removeDeliveredNotifications(withIdentifiers: outdated.map(\.request.identifier))
+
+        let needless = await center.pendingNotificationRequests()
+            .filter { $0.identifier.hasPrefix(NagNotificationConstants.checkInPrefix) }
+            .filter { !ReminderPayload(userInfo: $0.content.userInfo).choreIDs.allSatisfy(choreIDs.contains) }
+        center.removePendingNotificationRequests(withIdentifiers: needless.map(\.identifier))
+    }
+
+    /// Someone is working on a chore. Reminders about it would only get in the way, and when time is up its timer asks
+    /// how it went.
+    func holdBack(about work: ChoreOnTimer) async {
+        guard Self.canAccessNotificationCenter else { return }
+        let needless = await center.pendingNotificationRequests()
+            .filter { Self.isAbout(work.choreID, $0) }
+            .filter { request in
+                // Check-ins have no date, but they are never more than a few minutes away.
+                guard let trigger = request.trigger as? UNCalendarNotificationTrigger else { return true }
+                return trigger.nextTriggerDate().map { $0 < work.end } ?? true
+            }
+        center.removePendingNotificationRequests(withIdentifiers: needless.map(\.identifier))
+
+        let answered = await center.deliveredNotifications().map(\.request).filter { Self.isAbout(work.choreID, $0) }
+        center.removeDeliveredNotifications(withIdentifiers: answered.map(\.identifier))
+    }
+
+    private static func isAbout(_ choreID: UUID, _ request: UNNotificationRequest) -> Bool {
+        isAboutChores(request.identifier)
+            && ReminderPayload(userInfo: request.content.userInfo).choreIDs == [choreID]
+    }
+
+    private static func identifier(for slot: PlannedNagSlot) -> String {
+        NagNotificationConstants.requestPrefix + slot.id
+    }
+
+    private static func isAboutChores(_ identifier: String) -> Bool {
+        [NagNotificationConstants.requestPrefix, NagNotificationConstants.checkInPrefix]
+            .contains(where: identifier.hasPrefix)
+    }
+
+    private func isAuthorized() async -> Bool {
+        switch await center.notificationSettings().authorizationStatus {
+        case .denied, .notDetermined: false
+        default: true
+        }
+    }
+
+    // MARK: Badge
+
+    private static let badgeKey = "adhoused.hasShownBadge"
+
+    /// Pass `nil` when the badge is turned off.
+    func showBadge(_ count: Int?) async {
+        guard Self.canAccessNotificationCenter else { return }
+        // An app that never shows a badge has none to clear.
+        let defaults = SharedAppGroup.sharedUserDefaults
+        guard count != nil || defaults.bool(forKey: Self.badgeKey) else { return }
+        try? await center.setBadgeCount(count ?? 0)
+        defaults.set(count != nil, forKey: Self.badgeKey)
+    }
+
+    // MARK: Single notifications
+
+    /// Asks about a chore a while after its alarm was silenced.
+    func checkIn(on choreID: UUID, choreTitle: String, afterMinutes minutes: Int) async {
+        guard Self.canAccessNotificationCenter else { return }
+        let content = ReminderContent.checkIn(choreID: choreID, choreTitle: choreTitle)
+        let identifier = NagNotificationConstants.checkInPrefix + choreID.uuidString
+        try? await send(content, identifier: identifier, after: Double(minutes) * 60)
+    }
+
+    /// For actions on notifications, where there is no screen to say that something went wrong.
+    public func reportSaveFailure(about choreIDs: [UUID]) async {
+        guard Self.canAccessNotificationCenter else { return }
+        let content = ReminderContent.saveFailure(about: choreIDs)
+        try? await send(content, identifier: NagNotificationConstants.saveFailureIdentifier, after: 1)
+    }
+
+    /// Sends the next planned reminder in a few seconds, exactly as it is going to look. Its buttons don't change
+    /// anything.
+    public func sendTestReminder() async throws {
+        guard Self.canAccessNotificationCenter else { return }
+        let context = SharedStore.shared.container.mainContext
+        let home = try HomeForReminders(in: context, now: .now, calendar: .current)
+        let next = home.reminders(alarmsCanRing: true).first { !$0.isWeeklyDigestSummary }
+        let content = ReminderContent.content(for: next ?? .sample, showsBadge: false)
+        content.userInfo = ReminderPayload(choreIDs: next?.choreIDs ?? [], isTest: true).userInfo
+        try await send(content, identifier: NagNotificationConstants.testIdentifier, after: 5)
+    }
+
+    private func send(_ content: UNNotificationContent, identifier: String, after seconds: TimeInterval) async throws {
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+    }
+}
+
+private extension PlannedNagSlot {
+    /// For a test in a home that has nothing to be reminded of.
+    static var sample: PlannedNagSlot {
+        PlannedNagSlot(
+            taskID: UUID(),
+            taskTitle: "Take out the trash",
+            roomTitle: RoomCategory.entryAndTrash.title,
+            fireDate: .now,
+            sequenceIndex: 1,
+            nagIntervalMinutes: 60,
+            estimatedMinutes: 3,
+            intensityTier: .gentlePings
         )
-        try? await UNUserNotificationCenter.current().add(req)
     }
 }

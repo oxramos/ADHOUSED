@@ -20,6 +20,13 @@
 			remoteGlobalIDString = AA0000200000000000000001;
 			remoteInfo = ADHOUSEDWidgets;
 		};
+		AA00003B0000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA0000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA0000100000000000000001;
+			remoteInfo = ADHOUSED;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -40,13 +47,13 @@
 		AA0000070000000000000001 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Signing.xcconfig; path = Config/Signing.xcconfig; sourceTree = "<group>"; };
 		AA00001C0000000000000001 /* ADHOUSED.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ADHOUSED.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000290000000000000001 /* ADHOUSEDWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ADHOUSEDWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000390000000000000001 /* ADHOUSEDUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ADHOUSEDUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		AA0000120000000000000001 /* Exceptions for "App" folder in "ADHOUSED" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				ADHOUSED.entitlements,
 				Info.plist,
 			);
 			target = AA0000100000000000000001 /* ADHOUSED */;
@@ -54,7 +61,6 @@
 		AA0000220000000000000001 /* Exceptions for "Widgets" folder in "ADHOUSEDWidgets" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				ADHOUSEDWidgets.entitlements,
 				Info.plist,
 			);
 			target = AA0000200000000000000001 /* ADHOUSEDWidgets */;
@@ -78,6 +84,11 @@
 			path = Widgets;
 			sourceTree = "<group>";
 		};
+		AA0000310000000000000001 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -97,6 +108,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA0000360000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -106,6 +124,7 @@
 				AA0000070000000000000001 /* Signing.xcconfig */,
 				AA0000110000000000000001 /* App */,
 				AA0000210000000000000001 /* Widgets */,
+				AA0000310000000000000001 /* UITests */,
 				AA0000030000000000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -115,6 +134,7 @@
 			children = (
 				AA00001C0000000000000001 /* ADHOUSED.app */,
 				AA0000290000000000000001 /* ADHOUSEDWidgets.appex */,
+				AA0000390000000000000001 /* ADHOUSEDUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -170,6 +190,29 @@
 			productReference = AA0000290000000000000001 /* ADHOUSEDWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		AA0000300000000000000001 /* ADHOUSEDUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA00003A0000000000000001 /* Build configuration list for PBXNativeTarget "ADHOUSEDUITests" */;
+			buildPhases = (
+				AA0000350000000000000001 /* Sources */,
+				AA0000360000000000000001 /* Frameworks */,
+				AA0000380000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AA0000340000000000000001 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				AA0000310000000000000001 /* UITests */,
+			);
+			name = ADHOUSEDUITests;
+			packageProductDependencies = (
+			);
+			productName = ADHOUSEDUITests;
+			productReference = AA0000390000000000000001 /* ADHOUSEDUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -185,6 +228,10 @@
 					};
 					AA0000200000000000000001 = {
 						CreatedOnToolsVersion = 27.1;
+					};
+					AA0000300000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = AA0000100000000000000001;
 					};
 				};
 			};
@@ -207,6 +254,7 @@
 			targets = (
 				AA0000100000000000000001 /* ADHOUSED */,
 				AA0000200000000000000001 /* ADHOUSEDWidgets */,
+				AA0000300000000000000001 /* ADHOUSEDUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -220,6 +268,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AA0000280000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000380000000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -243,6 +298,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA0000350000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -250,6 +312,11 @@
 			isa = PBXTargetDependency;
 			target = AA0000200000000000000001 /* ADHOUSEDWidgets */;
 			targetProxy = AA00001B0000000000000001 /* PBXContainerItemProxy */;
+		};
+		AA0000340000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA0000100000000000000001 /* ADHOUSED */;
+			targetProxy = AA00003B0000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -301,21 +368,22 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = AA0000070000000000000001 /* Signing.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconOmarchyAmber AppIconOmarchyCatppuccin AppIconOmarchyCyberpunk AppIconOmarchyMatte AppIconOmarchyTokyo AppIconQuattroMinimal AppIconQuietLinen";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = App/ADHOUSED.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ADHOUSED_BUNDLE_PREFIX)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_STYLE = "non-global";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -326,21 +394,22 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = AA0000070000000000000001 /* Signing.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconOmarchyAmber AppIconOmarchyCatppuccin AppIconOmarchyCyberpunk AppIconOmarchyMatte AppIconOmarchyTokyo AppIconQuattroMinimal AppIconQuietLinen";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = App/ADHOUSED.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ADHOUSED_BUNDLE_PREFIX)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_STYLE = "non-global";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -353,7 +422,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Widgets/ADHOUSEDWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = Widgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -361,10 +430,11 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ADHOUSED_BUNDLE_PREFIX).widgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
+				STRIP_STYLE = "non-global";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -377,7 +447,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Widgets/ADHOUSEDWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = Widgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -385,13 +455,50 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ADHOUSED_BUNDLE_PREFIX).widgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
+				STRIP_STYLE = "non-global";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		AA00003C0000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000070000000000000001 /* Signing.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ADHOUSED_BUNDLE_PREFIX).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = ADHOUSED;
+			};
+			name = Debug;
+		};
+		AA00003D0000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000070000000000000001 /* Signing.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ADHOUSED_BUNDLE_PREFIX).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = ADHOUSED;
 			};
 			name = Release;
 		};
@@ -416,11 +523,20 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AA00002A0000000000000001 /* Build configuration list for PBXNativeTarget "ADHOUSED" */ = {
+		AA00002A0000000000000001 /* Build configuration list for PBXNativeTarget "ADHOUSEDWidgets" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA00002B0000000000000001 /* Debug */,
 				AA00002C0000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA00003A0000000000000001 /* Build configuration list for PBXNativeTarget "ADHOUSEDUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA00003C0000000000000001 /* Debug */,
+				AA00003D0000000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

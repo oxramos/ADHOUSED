@@ -18,27 +18,14 @@ public enum RoomCategory: String, Codable, CaseIterable, Identifiable, Sendable 
 
     public var title: String {
         switch self {
-        case .kitchen: return "Kitchen"
-        case .bathroom: return "Bathroom"
-        case .bedroom: return "Bedroom"
-        case .living: return "Living Room"
-        case .laundry: return "Laundry & Linens"
-        case .petsAndPlants: return "Pets & Plants"
-        case .entryAndTrash: return "Entry & Trash"
-        case .general: return "Home & Life"
-        }
-    }
-
-    public var shortTitle: String {
-        switch self {
-        case .kitchen: return "Kitchen"
-        case .bathroom: return "Bath"
-        case .bedroom: return "Bedroom"
-        case .living: return "Living"
-        case .laundry: return "Laundry"
-        case .petsAndPlants: return "Pets & Plants"
-        case .entryAndTrash: return "Trash & Entry"
-        case .general: return "Home & Life"
+        case .kitchen: "Kitchen"
+        case .bathroom: "Bathroom"
+        case .bedroom: "Bedroom"
+        case .living: "Living room"
+        case .laundry: "Laundry"
+        case .petsAndPlants: "Pets & plants"
+        case .entryAndTrash: "Entry & trash"
+        case .general: "Home & life"
         }
     }
 
@@ -120,20 +107,24 @@ public enum ScheduleMode: String, Codable, CaseIterable, Identifiable, Sendable 
     case rollingFromLastDone
     /// Date-locked mode: tied to specific weekdays (1=Sun...7=Sat) or a day of the month (1...28).
     case fixedCalendar
+    /// Low-friction flexible window: open anytime within its cycle (e.g. once a week), never shows as overdue, and can be claimed "for taking" by either person.
+    case flexibleWhenAble
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .rollingFromLastDone: return "After Last Done"
-        case .fixedCalendar: return "Specific Days"
+        case .rollingFromLastDone: "After it's done"
+        case .fixedCalendar: "On set days"
+        case .flexibleWhenAble: "Whenever I can"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .rollingFromLastDone: return "Counts forward from whenever you finish it — never piles up"
-        case .fixedCalendar: return "Best for fixed days like Trash Pickup or Rent"
+        case .rollingFromLastDone: "The clock restarts each time you finish, so it never piles up."
+        case .fixedCalendar: "For things tied to a date, like trash pickup or rent."
+        case .flexibleWhenAble: "Comes up now and then, and waits until you have time."
         }
     }
 }
@@ -155,17 +146,9 @@ public enum EnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .lowSpoons: return "Quick & Easy"
-        case .steady: return "Medium"
-        case .deepClean: return "Big Task"
-        }
-    }
-
-    public var badgeText: String {
-        switch self {
-        case .lowSpoons: return "Easy"
-        case .steady: return "Medium"
-        case .deepClean: return "Big Task"
+        case .lowSpoons: "Quick & easy"
+        case .steady: "Medium"
+        case .deepClean: "Big job"
         }
     }
 
@@ -179,39 +162,28 @@ public enum EnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 public enum ReminderIntensityTier: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// Tier 1: Repeating notification cascade within Daytime Hours.
+    /// Notifications that repeat during the day.
     case gentlePings
-    /// Tier 2: Repeating notifications + Pinned Lock Screen & Dynamic Island Live Activity.
+    /// Also stays on the Lock Screen and in the Dynamic Island as a Live Activity.
     case stickyLiveActivity
-    /// Tier 3: Tier 2 + Native AlarmKit full-screen system alarm at designated evening cutoff time.
+    /// Also rings a system alarm at a set time if the chore still isn't done.
     case cutoffSystemAlarm
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .gentlePings: return "Repeating Reminders"
-        case .stickyLiveActivity: return "Pin to Lock Screen + Repeat"
-        case .cutoffSystemAlarm: return "Evening Must-Do Alarm"
-        }
-    }
-
-    public var shortBadge: String {
-        switch self {
-        case .gentlePings: return "Repeats"
-        case .stickyLiveActivity: return "Pinned"
-        case .cutoffSystemAlarm: return "Evening Alarm"
+        case .gentlePings: "Gentle"
+        case .stickyLiveActivity: "Sticky"
+        case .cutoffSystemAlarm: "Alarm"
         }
     }
 
     public var explanation: String {
         switch self {
-        case .gentlePings:
-            return "Sends a reminder at your chosen interval during daytime hours until marked done."
-        case .stickyLiveActivity:
-            return "Keeps a live banner on your Lock Screen plus repeating notifications until finished."
-        case .cutoffSystemAlarm:
-            return "Rings a full-screen alarm at your evening cutoff hour if still unfinished (great for trash night or pets)."
+        case .gentlePings: "A notification now and then until it's done."
+        case .stickyLiveActivity: "Stays on your Lock Screen until it's done."
+        case .cutoffSystemAlarm: "Rings a real alarm at a time you pick if it still isn't done."
         }
     }
 
@@ -234,16 +206,16 @@ public enum AssignmentMode: String, Codable, CaseIterable, Identifiable, Sendabl
     public var title: String {
         switch self {
         case .anyone: return "Anyone"
-        case .assigned: return "One Person"
-        case .alternating: return "Take Turns"
+        case .assigned: return "One person"
+        case .alternating: return "Take turns"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .anyone: return "Either partner can do it; checking it off clears it for both"
-        case .assigned: return "Assigned to one specific person's list"
-        case .alternating: return "Automatically switches to the other person next time"
+        case .anyone: return "Whoever gets to it first."
+        case .assigned: return "Always the same person."
+        case .alternating: return "Moves to the next person each time it's done."
         }
     }
 
@@ -277,43 +249,15 @@ public enum FreshnessStage: String, Codable, CaseIterable, Sendable, Comparable 
 
     public var label: String {
         switch self {
-        case .needsAttentionNow: return "Overdue"
-        case .dueToday: return "Due Today"
-        case .warming: return "Due Soon"
-        case .fresh: return "Done"
+        case .needsAttentionNow: return "Ready for a while"
+        case .dueToday: return "Due today"
+        case .warming: return "Due soon"
+        case .fresh: return "Fresh"
         }
     }
 }
 
-public enum LayoutUsabilityMode: String, Codable, CaseIterable, Identifiable, Sendable {
-    case spotlightAndRooms
-    case freshnessBatteryStream
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .spotlightAndRooms: return "Focus List"
-        case .freshnessBatteryStream: return "Battery Bars"
-        }
-    }
-
-    public var shortLabel: String {
-        switch self {
-        case .spotlightAndRooms: return "Focus List"
-        case .freshnessBatteryStream: return "Battery View"
-        }
-    }
-
-    public var symbolName: String {
-        switch self {
-        case .spotlightAndRooms: return "checklist"
-        case .freshnessBatteryStream: return "battery.75percent"
-        }
-    }
-}
-
-// MARK: - Icon Style Packs, Display Lettering & Per-Theme Color Customization
+// MARK: - Look
 
 public enum DisplayLetteringStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case autoTheme
@@ -324,20 +268,9 @@ public enum DisplayLetteringStyle: String, Codable, CaseIterable, Identifiable, 
 
     public var title: String {
         switch self {
-        case .autoTheme: return "Match Theme"
-        case .omarchyBlock: return "Omarchy Block"
-        case .dimensionalModern: return "Modern Dimensional"
-        }
-    }
-
-    public var subtitle: String {
-        switch self {
-        case .autoTheme:
-            return "Uses authentic Omarchy block-built display lettering & JetBrains Mono on Omarchy themes, and sculpted editorial type on Calm/Modern themes."
-        case .omarchyBlock:
-            return "Uses Omarchy's signature block-chiseled display lettering for hero headers across every theme."
-        case .dimensionalModern:
-            return "Uses clean, dimensional modern typography with tonal depth across every theme."
+        case .autoTheme: "Match theme"
+        case .omarchyBlock: "Omarchy blocks"
+        case .dimensionalModern: "Plain"
         }
     }
 }
@@ -353,26 +286,11 @@ public enum IconStylePreference: String, Codable, CaseIterable, Identifiable, Se
 
     public var title: String {
         switch self {
-        case .autoTheme: return "Match Theme"
-        case .omarchyPixelHUD: return "Omarchy Cyber Vector"
-        case .minimalOutline: return "Architectural Line"
-        case .softMedallion: return "Duotone Glass"
-        case .boldBadge: return "Dimensional Prism"
-        }
-    }
-
-    public var subtitle: String {
-        switch self {
-        case .autoTheme:
-            return "Automatically uses sleek Omarchy geometric vector glyphs on Omarchy themes, fine architectural lines on Quiet themes, and duotone glass medallions elsewhere."
-        case .omarchyPixelHUD:
-            return "Modern stylized vector & duotone glyphs framed in precision 45° gradient HUD tiles."
-        case .minimalOutline:
-            return "Clean, low-noise architectural vector strokes with whisper-light borders."
-        case .softMedallion:
-            return "Layered duotone glass medallions with soft radial tint and top-lit rim sheen."
-        case .boldBadge:
-            return "High-contrast gradient prism tiles for instant visual scanning."
+        case .autoTheme: "Match theme"
+        case .omarchyPixelHUD: "Omarchy glyphs"
+        case .minimalOutline: "Outline"
+        case .softMedallion: "Soft"
+        case .boldBadge: "Bold"
         }
     }
 }
@@ -387,10 +305,10 @@ public enum ThemeCornerOverride: String, Codable, CaseIterable, Identifiable, Se
 
     public var title: String {
         switch self {
-        case .themeDefault: return "Default"
-        case .sharpTerminal: return "Sharp (6pt)"
-        case .crispModern: return "Crisp (14pt)"
-        case .softRounded: return "Plush (24pt)"
+        case .themeDefault: return "Match theme"
+        case .sharpTerminal: return "Sharp"
+        case .crispModern: return "Crisp"
+        case .softRounded: return "Soft"
         }
     }
 }
@@ -405,15 +323,15 @@ public enum ThemeFontOverride: String, Codable, CaseIterable, Identifiable, Send
 
     public var title: String {
         switch self {
-        case .themeDefault: return "Default"
-        case .cleanSans: return "Clean Sans"
+        case .themeDefault: return "Match theme"
+        case .cleanSans: return "Sans"
         case .softRounded: return "Rounded"
         case .monospaced: return "Mono"
         }
     }
 }
 
-public struct ThemeColorOverrides: Codable, Equatable, Sendable {
+public struct ThemeColorOverrides: Codable, Hashable, Sendable {
     public var canvasBackgroundHex: String?
     public var cardSurfaceHex: String?
     public var primaryInkHex: String?
@@ -459,7 +377,7 @@ public struct ThemeColorOverrides: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Expanded Theme Families & Presets
+// MARK: - Themes
 
 public enum ThemeFamily: String, CaseIterable, Identifiable, Sendable {
     case quietAndCalm
@@ -469,12 +387,12 @@ public enum ThemeFamily: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
-    public var sectionHeader: String {
+    public var title: String {
         switch self {
-        case .quietAndCalm: return "QUIET & MINIMAL · LOW STIMULATION"
-        case .modernFocus: return "MODERN ADHD FOCUS · CALM & COZY"
-        case .omarchyDesktops: return "OMARCHY · SIGNATURE HYPRLAND THEMES"
-        case .omarchyChromatic: return "OMARCHY · RETRO, CYBER & TONAL"
+        case .quietAndCalm: return "Quiet"
+        case .modernFocus: return "Cozy"
+        case .omarchyDesktops: return "Omarchy desktops"
+        case .omarchyChromatic: return "Omarchy retro"
         }
     }
 
@@ -583,47 +501,47 @@ public enum ThemePreset: String, Codable, CaseIterable, Identifiable, Sendable {
     public var subtitle: String {
         switch self {
         case .quietSanctuary:
-            return "Ultra-calm warm linen & velvet slate with muted contrast and whisper-quiet visual rhythm"
+            return "Warm linen and slate with very little contrast"
         case .japandiMoss:
-            return "Architectural limestone, hinoki forest moss & warm walnut tones"
+            return "Limestone, moss and warm walnut"
         case .nordicDaylight:
-            return "Airy Scandinavian paper & calm fjord slate-blue for effortless clarity"
+            return "Airy paper and fjord blue"
         case .matchaOat:
-            return "Creamy oat milk, ceremonial matcha green & soft peach accents"
+            return "Oat milk, matcha green and soft peach"
         case .lofiDusk:
-            return "Soothing twilight plum-indigo, soft lavender & warm apricot — gentle on tired eyes"
+            return "Plum, lavender and apricot, easy on tired eyes"
         case .oceanicFocus:
-            return "Biophilic deep sea teal & seafoam — lowers visual overstimulation"
+            return "Deep sea teal and seafoam"
         case .warmTactileBento:
-            return "Soft rounded cards with warm sage-to-terracotta progress indicators"
+            return "Warm linen, sage and terracotta"
         case .chunkyNeoBrutalistPop:
-            return "Crisp tactile borders and cheerful color blocks for high-energy days"
+            return "Thick borders and cheerful color blocks"
         case .omarchyQuattro:
-            return "Classic Hyprland Tokyo Night #1A1B26 with Omarchy lettering, JetBrains Mono & cyber-vector icons"
+            return "Tokyo Night with block lettering and JetBrains Mono"
         case .omarchyCatppuccin:
-            return "Beloved Catppuccin Mocha velvet (#1E1E2E) with lavender, peach & mint (Latte in Light)"
+            return "Mocha with lavender, peach and mint. Latte in light"
         case .omarchyKanagawa:
-            return "Hokusai sumi-ink #1F1F28 with wave blue, sakura pink & carp gold"
+            return "Sumi ink, wave blue, sakura pink and carp gold"
         case .omarchyRosePine:
-            return "Soho pine #191724 with iris, seafoam & muted rose (Rosé Pine Dawn in Light)"
+            return "Iris, seafoam and muted rose. Dawn in light"
         case .omarchyNord:
-            return "Arctic polar night #2E3440 with frost cyan, glacier blue & aurora sage"
+            return "Polar night, frost blue and aurora green"
         case .omarchyMatteBlack:
-            return "Pure OLED #0E0E10 Ghostty terminal black with crisp emerald phosphor & zero glare"
+            return "Near-black with crisp emerald, no glare"
         case .omarchyEverforest:
-            return "Deep woodland moss & calming botanical sage with crisp monospaced HUD framing"
+            return "Woodland moss and sage"
         case .omarchyGruvbox:
-            return "Warm retro Gruvbox Material charcoal, parchment cream, olive & ochre"
+            return "Charcoal, parchment, olive and ochre"
         case .omarchyCyberpunk:
-            return "Night-city synthwave void with electric cyan & neon magenta focus rings"
+            return "Night city with electric cyan and neon magenta"
         case .quattroMinimal:
-            return "Zero-saturation monochrome slate & mist for distraction-free terminal focus"
+            return "Slate and mist with almost no color"
         case .quattroAsh:
-            return "Low-saturation mineral stone in Dark & warm sandstone in Light"
+            return "Mineral stone. Warm sandstone in light"
         case .omarchyAmber:
-            return "Retro CRT burnished amber phosphor on obsidian"
+            return "Amber phosphor on obsidian"
         case .omarchySolarFlare:
-            return "Warm copper & sunlit terracotta terminal palette"
+            return "Copper and sunlit terracotta"
         }
     }
 
@@ -650,6 +568,15 @@ public enum ThemePreset: String, Codable, CaseIterable, Identifiable, Sendable {
             return false
         }
     }
+
+    public static let recommendedPresets: [ThemePreset] = [
+        .quietSanctuary,
+        .matchaOat,
+        .warmTactileBento,
+        .omarchyQuattro,
+        .omarchyCatppuccin,
+        .omarchyMatteBlack
+    ]
 }
 
 public enum ColorSchemePreference: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -662,8 +589,8 @@ public enum ColorSchemePreference: String, Codable, CaseIterable, Identifiable, 
 
     public var title: String {
         switch self {
-        case .signature: return "Theme Default"
-        case .system: return "System"
+        case .signature: return "Match theme"
+        case .system: return "Match iPhone"
         case .light: return "Light"
         case .dark: return "Dark"
         }
@@ -680,10 +607,10 @@ public enum InitialFreshnessSeed: String, Codable, CaseIterable, Identifiable, S
 
     public var label: String {
         switch self {
-        case .autoStagger: return "Spread Out"
-        case .fresh: return "Just Done"
-        case .dueSoon: return "Due Soon"
-        case .dueNow: return "Due Today"
+        case .autoStagger: return "Spread out"
+        case .fresh: return "Just done"
+        case .dueSoon: return "Due soon"
+        case .dueNow: return "Due today"
         }
     }
 }
@@ -749,6 +676,8 @@ public final class HouseholdMember {
     public var sortOrder: Int
     public var cloudParticipantID: String?
     public var createdAt: Date
+    /// Last local edit. `nil` for members saved before 2.0, which any dated edit supersedes when syncing.
+    public var updatedAt: Date? = nil
 
     public init(
         id: UUID = UUID(),
@@ -758,7 +687,8 @@ public final class HouseholdMember {
         accentHex: String = "#4E9F6E",
         sortOrder: Int = 0,
         cloudParticipantID: String? = nil,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        updatedAt: Date? = nil
     ) {
         self.id = id
         self.householdID = householdID
@@ -768,6 +698,7 @@ public final class HouseholdMember {
         self.sortOrder = sortOrder
         self.cloudParticipantID = cloudParticipantID
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 }
 
@@ -818,9 +749,19 @@ public final class ChoreTask {
     public var assignedMemberIDsCSV: String
     public var currentTurnIndex: Int
 
+    // Low-friction "For Taking" / "I'll Take It" claiming state
+    public var claimedByMemberID: UUID? = nil
+    public var claimedExpiresAt: Date? = nil
+
     // 1-Tap Widget Undo Grace Window
     public var pendingUndoCompletionID: UUID?
     public var pendingUndoExpiresAt: Date?
+
+    // Executive-Function Initiation Scaffolds & Non-Shame Freshness Reset Anchor
+    public var firstStep: String = ""
+    public var microStepsText: String = ""
+    public var freshnessAnchorDate: Date? = nil
+    public var cadenceSuggestionDismissedUntil: Date? = nil
 
     // CloudKit sync metadata
     public var ckSystemFields: Data?
@@ -849,6 +790,12 @@ public final class ChoreTask {
         assignmentMode: AssignmentMode = .anyone,
         assignedMemberIDs: [UUID] = [],
         currentTurnIndex: Int = 0,
+        claimedByMemberID: UUID? = nil,
+        claimedExpiresAt: Date? = nil,
+        firstStep: String = "",
+        microStepsText: String = "",
+        freshnessAnchorDate: Date? = nil,
+        cadenceSuggestionDismissedUntil: Date? = nil,
         createdAt: Date = .now
     ) {
         self.id = id
@@ -881,8 +828,14 @@ public final class ChoreTask {
         self.assignmentModeRaw = assignmentMode.rawValue
         self.assignedMemberIDsCSV = assignedMemberIDs.map(\.uuidString).joined(separator: ",")
         self.currentTurnIndex = max(0, currentTurnIndex)
+        self.claimedByMemberID = claimedByMemberID
+        self.claimedExpiresAt = claimedExpiresAt
         self.pendingUndoCompletionID = nil
         self.pendingUndoExpiresAt = nil
+        self.firstStep = firstStep
+        self.microStepsText = microStepsText
+        self.freshnessAnchorDate = freshnessAnchorDate
+        self.cadenceSuggestionDismissedUntil = cadenceSuggestionDismissedUntil
         self.ckSystemFields = nil
     }
 
@@ -953,11 +906,52 @@ public final class ChoreTask {
         if isTaskPaused() {
             return "Alerts paused"
         }
+        if scheduleMode == .flexibleWhenAble {
+            return remindersEnabled ? "Weekly summary ping" : "No reminders · Silent"
+        }
         return Self.humanIntervalText(forMinutes: nagIntervalMinutes, prefix: "Reminds every ")
     }
 
     public var reminderBadgeIcon: String {
-        intensityTier == .cutoffSystemAlarm ? "alarm.fill" : "bell.fill"
+        if scheduleMode == .flexibleWhenAble {
+            return remindersEnabled ? "calendar.badge.clock" : "bell.slash"
+        }
+        return intensityTier == .cutoffSystemAlarm ? "alarm.fill" : "bell.fill"
+    }
+
+    public var isFlexibleWhenAble: Bool {
+        scheduleMode == .flexibleWhenAble
+    }
+
+    /// Returns the member who currently claimed this chore ("I'll Take It"), or `nil` if unclaimed or expired.
+    public func activeClaimedByMemberID(at now: Date = .now) -> UUID? {
+        guard let claimedByMemberID else { return nil }
+        if let expires = claimedExpiresAt, expires <= now {
+            return nil
+        }
+        return claimedByMemberID
+    }
+
+    public func isClaimed(by memberID: UUID?, at now: Date = .now) -> Bool {
+        guard let memberID, let activeClaim = activeClaimedByMemberID(at: now) else { return false }
+        return activeClaim == memberID
+    }
+
+    /// Computes the auto-return expiration date at the end of the current calendar week or cycle.
+    public func defaultClaimExpirationDate(from now: Date = .now, calendar: Calendar = .current) -> Date {
+        let weekEnd = calendar.dateInterval(of: .weekOfYear, for: now)?.end ?? now.addingTimeInterval(7 * 86_400)
+        // If claimed near the very end of the week (< 12h left), allow through the end of the next day so it doesn't vanish overnight.
+        let effectiveWeekEnd = weekEnd.timeIntervalSince(now) < 12 * 3600
+            ? weekEnd.addingTimeInterval(24 * 3600)
+            : weekEnd
+        let cycleDays = max(1, Int(intervalUnit.approximateDays(count: intervalCount)))
+        if cycleDays > 7, let base = lastCompletedAt {
+            let cycleEnd = base.addingTimeInterval(Double(cycleDays) * 86_400)
+            if cycleEnd > effectiveWeekEnd {
+                return cycleEnd
+            }
+        }
+        return effectiveWeekEnd
     }
 
     public static func humanIntervalText(forMinutes mins: Int, prefix: String = "Every ") -> String {
@@ -974,8 +968,11 @@ public final class ChoreTask {
         }
     }
 
-    /// Returns the household member currently responsible (nil if `.anyone` or unconfigured).
-    public var responsibleMemberID: UUID? {
+    /// Returns the household member currently responsible (claimed member first, or assigned/turn member, or nil if `.anyone`).
+    public func responsibleMemberID(at now: Date = .now) -> UUID? {
+        if let claimed = activeClaimedByMemberID(at: now) {
+            return claimed
+        }
         let ids = assignedMemberIDs
         switch assignmentMode {
         case .anyone:
@@ -989,13 +986,20 @@ public final class ChoreTask {
         }
     }
 
-    public func isActionable(forMemberID memberID: UUID?) -> Bool {
+    public var responsibleMemberID: UUID? {
+        responsibleMemberID(at: .now)
+    }
+
+    public func isActionable(forMemberID memberID: UUID?, at now: Date = .now) -> Bool {
         guard let memberID else { return true }
+        if let claimed = activeClaimedByMemberID(at: now) {
+            return claimed == memberID
+        }
         switch assignmentMode {
         case .anyone:
             return true
         case .assigned, .alternating:
-            guard let responsible = responsibleMemberID else { return true }
+            guard let responsible = responsibleMemberID(at: now) else { return true }
             return responsible == memberID
         }
     }
@@ -1015,6 +1019,25 @@ public final class ChoreTask {
     public var isQuickLowSpoonWin: Bool {
         energyLevel == .lowSpoons || estimatedMinutes <= 5
     }
+
+    public var microSteps: [String] {
+        get {
+            microStepsText
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        set {
+            microStepsText = newValue
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: "\n")
+        }
+    }
+
+    public var effectiveFreshnessAnchor: Date? {
+        [lastCompletedAt, freshnessAnchorDate].compactMap { $0 }.max()
+    }
 }
 
 @Model
@@ -1029,7 +1052,14 @@ public final class CompletionRecord {
     public var previousLastCompletedByMemberID: UUID?
     public var previousTurnIndex: Int
     public var previousDeferredUntilDate: Date?
+    public var previousClaimedByMemberID: UUID? = nil
+    public var previousClaimedExpiresAt: Date? = nil
+    public var previousDeferralCount: Int = 0
+    public var previousFreshnessAnchorDate: Date? = nil
+    /// Added in 2.0. `nil` for older entries, which didn't remember a pause.
+    public var previousPausedUntil: Date? = nil
     public var sprintSecondsElapsed: Int?
+    public var isPartial: Bool = false
 
     public init(
         id: UUID = UUID(),
@@ -1041,7 +1071,13 @@ public final class CompletionRecord {
         previousLastCompletedByMemberID: UUID? = nil,
         previousTurnIndex: Int = 0,
         previousDeferredUntilDate: Date? = nil,
-        sprintSecondsElapsed: Int? = nil
+        previousClaimedByMemberID: UUID? = nil,
+        previousClaimedExpiresAt: Date? = nil,
+        previousDeferralCount: Int = 0,
+        previousFreshnessAnchorDate: Date? = nil,
+        previousPausedUntil: Date? = nil,
+        sprintSecondsElapsed: Int? = nil,
+        isPartial: Bool = false
     ) {
         self.id = id
         self.taskID = taskID
@@ -1052,7 +1088,13 @@ public final class CompletionRecord {
         self.previousLastCompletedByMemberID = previousLastCompletedByMemberID
         self.previousTurnIndex = previousTurnIndex
         self.previousDeferredUntilDate = previousDeferredUntilDate
+        self.previousClaimedByMemberID = previousClaimedByMemberID
+        self.previousClaimedExpiresAt = previousClaimedExpiresAt
+        self.previousDeferralCount = previousDeferralCount
+        self.previousFreshnessAnchorDate = previousFreshnessAnchorDate
+        self.previousPausedUntil = previousPausedUntil
         self.sprintSecondsElapsed = sprintSecondsElapsed
+        self.isPartial = isPartial
     }
 }
 
@@ -1082,57 +1124,6 @@ public final class DeferralEvent {
     }
 }
 
-// MARK: - Shared App Group Container & Preferences
-
-public enum SharedAppGroup {
-    public static var identifier: String {
-        if let configured = Bundle.main.object(forInfoDictionaryKey: "ADHOUSEDAppGroupIdentifier") as? String,
-           configured.hasPrefix("group.") {
-            return configured
-        }
-        return "group.com.oxramos.adhoused"
-    }
-
-    public static let iCloudContainerID = "iCloud.com.oxramos.adhoused"
-
-    public static var sharedUserDefaults: UserDefaults {
-        UserDefaults(suiteName: identifier) ?? .standard
-    }
-
-    public static var databaseURL: URL {
-        if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
-            let dir = containerURL.appendingPathComponent("ADHOUSEDStore", isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            return dir.appendingPathComponent("ADHOUSED.store")
-        }
-        let fallback = URL.applicationSupportDirectory.appendingPathComponent("ADHOUSEDStore", isDirectory: true)
-        try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
-        return fallback.appendingPathComponent("ADHOUSED.store")
-    }
-
-    public static func makeModelContainer(inMemory: Bool = false) throws -> ModelContainer {
-        let schema = Schema([
-            Household.self,
-            HouseholdMember.self,
-            ChoreTask.self,
-            CompletionRecord.self,
-            DeferralEvent.self
-        ])
-        let configuration: ModelConfiguration
-        if inMemory {
-            configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-        } else {
-            configuration = ModelConfiguration(
-                schema: schema,
-                url: databaseURL,
-                allowsSave: true,
-                cloudKitDatabase: .none
-            )
-        }
-        return try ModelContainer(for: schema, configurations: [configuration])
-    }
-}
-
 // MARK: - Vacation / Break Mode Models (Date & Time Range)
 
 public enum VacationBreakPreset: String, CaseIterable, Identifiable, Sendable {
@@ -1147,34 +1138,23 @@ public enum VacationBreakPreset: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .countrysideWeekend: return "Countryside Weekend"
-        case .longWeekend: return "Long Weekend (3d)"
-        case .weekVacation: return "1-Week Vacation"
-        case .restOfToday: return "Rest of Today"
-        case .quickThreeHours: return "Quick Break (3h)"
-        case .custom: return "Custom Dates"
-        }
-    }
-
-    public var shortChipLabel: String {
-        switch self {
-        case .countrysideWeekend: return "🏡 Weekend Away"
-        case .longWeekend: return "⛺ 3-Day Trip"
-        case .weekVacation: return "🌴 7-Day Vacation"
-        case .restOfToday: return "🌙 Rest of Today"
-        case .quickThreeHours: return "☕ 3 Hours"
-        case .custom: return "🗓️ Custom Range"
+        case .countrysideWeekend: return "Weekend away"
+        case .longWeekend: return "Three-day trip"
+        case .weekVacation: return "Week off"
+        case .restOfToday: return "Rest of today"
+        case .quickThreeHours: return "Three hours"
+        case .custom: return "Pick dates"
         }
     }
 
     public var defaultTitle: String {
         switch self {
-        case .countrysideWeekend: return "Countryside Weekend"
-        case .longWeekend: return "Long Weekend Trip"
-        case .weekVacation: return "Vacation Mode"
-        case .restOfToday: return "Evening Break"
-        case .quickThreeHours: return "Out of the House"
-        case .custom: return "Away Break"
+        case .countrysideWeekend: return "Weekend away"
+        case .longWeekend: return "Three-day trip"
+        case .weekVacation: return "Vacation"
+        case .restOfToday: return "Evening off"
+        case .quickThreeHours: return "Out for a bit"
+        case .custom: return "Break"
         }
     }
 
@@ -1259,8 +1239,8 @@ public struct VacationBreakWindow: Codable, Equatable, Identifiable, Sendable {
 
     public init(
         id: UUID = UUID(),
-        title: String = "Countryside Weekend",
-        iconSymbol: String = "tree.fill",
+        title: String = "Break",
+        iconSymbol: String = "calendar.badge.clock",
         startDate: Date,
         endDate: Date,
         freezeChoreDecay: Bool = true,
@@ -1268,7 +1248,7 @@ public struct VacationBreakWindow: Codable, Equatable, Identifiable, Sendable {
         createdAt: Date = .now
     ) {
         self.id = id
-        self.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Away Break" : title
+        self.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Break" : title
         self.iconSymbol = iconSymbol
         self.startDate = startDate
         self.endDate = max(startDate.addingTimeInterval(300), endDate)
@@ -1299,261 +1279,115 @@ public struct VacationBreakWindow: Codable, Equatable, Identifiable, Sendable {
         let endStr = sameDay
             ? endDate.formatted(date: .omitted, time: .shortened)
             : endDate.formatted(date: .abbreviated, time: .shortened)
-        return "\(startStr) → \(endStr)"
+        return "\(startStr) to \(endStr)"
     }
 }
 
-/// Shared preferences synchronized instantaneously between App, Widgets, and Live Activities.
-@Observable
-public final class ADHOUSEDPreferences: @unchecked Sendable {
-    public static let shared = ADHOUSEDPreferences()
+/// Household-level configuration for the low-friction "X chores open this week" summary ping.
+public struct OpenChoresDigestConfig: Codable, Equatable, Sendable {
+    public var isEnabled: Bool
+    /// Calendar weekday numbers 1 (Sun) ... 7 (Sat). Default is [2, 5] (Monday & Thursday).
+    public var weekdays: [Int]
+    /// Hour of day in 24h format (0...23). Default is 19 (7:00 PM).
+    public var hour: Int
+    public var minute: Int
 
-    private let defaults: UserDefaults
-
-    private enum Keys {
-        static let themePreset = "adhoused.themePreset"
-        static let colorScheme = "adhoused.colorScheme"
-        static let layoutMode = "adhoused.layoutMode"
-        static let quietModeEnabled = "adhoused.quietModeEnabled"
-        static let iconStylePreference = "adhoused.iconStylePreference"
-        static let displayLetteringStyle = "adhoused.displayLetteringStyle"
-        static let bionicReading = "adhoused.bionicReading"
-        static let hapticsEnabled = "adhoused.hapticsEnabled"
-        static let activeMemberID = "adhoused.activeMemberID"
-        static let hasCompletedOnboarding = "adhoused.hasCompletedOnboarding"
-        static let vacationBreaksJSON = "adhoused.vacationBreaksJSON"
-        static let themeColorOverridesJSON = "adhoused.themeColorOverridesJSON"
-        static let customCatalogTemplatesJSON = "adhoused.customCatalogTemplatesJSON"
-        static let cloudShareZoneOwnerName = "adhoused.cloudShareZoneOwnerName"
-        static let isAcceptedCloudShareParticipant = "adhoused.isAcceptedCloudShareParticipant"
-        static let cloudShareURLString = "adhoused.cloudShareURLString"
+    public init(
+        isEnabled: Bool = true,
+        weekdays: [Int] = [2, 5],
+        hour: Int = 19,
+        minute: Int = 0
+    ) {
+        self.isEnabled = isEnabled
+        let validDays = Array(Set(weekdays.filter { (1...7).contains($0) })).sorted()
+        self.weekdays = validDays.isEmpty ? [2, 5] : validDays
+        self.hour = min(23, max(6, hour))
+        self.minute = min(59, max(0, minute))
     }
 
-    public var themePreset: ThemePreset {
-        didSet { defaults.set(themePreset.rawValue, forKey: Keys.themePreset) }
+    public var summaryText: String {
+        guard isEnabled else { return "Off" }
+        let symbols = Calendar.current.shortWeekdaySymbols
+        let dayNames = weekdays.compactMap { day -> String? in
+            guard (1...7).contains(day), symbols.indices.contains(day - 1) else { return nil }
+            return symbols[day - 1]
+        }.joined(separator: " & ")
+        var comps = DateComponents()
+        comps.hour = hour
+        comps.minute = minute
+        let timeStr: String
+        if let date = Calendar.current.date(from: comps) {
+            timeStr = date.formatted(date: .omitted, time: .shortened)
+        } else {
+            timeStr = "\(hour):00"
+        }
+        return "\(dayNames) at \(timeStr)"
     }
+}
 
-    public var colorSchemePreference: ColorSchemePreference {
-        didSet { defaults.set(colorSchemePreference.rawValue, forKey: Keys.colorScheme) }
-    }
+/// What someone said in today's check-in.
+public struct DailyCapacity: Codable, Equatable, Sendable {
+    public enum Energy: String, Codable, CaseIterable, Identifiable, Sendable {
+        case low
+        case medium
+        case high
 
-    public var layoutMode: LayoutUsabilityMode {
-        didSet { defaults.set(layoutMode.rawValue, forKey: Keys.layoutMode) }
-    }
+        public var id: String { rawValue }
 
-    public var quietModeEnabled: Bool {
-        didSet { defaults.set(quietModeEnabled, forKey: Keys.quietModeEnabled) }
-    }
-
-    public var iconStylePreference: IconStylePreference {
-        didSet { defaults.set(iconStylePreference.rawValue, forKey: Keys.iconStylePreference) }
-    }
-
-    public var displayLetteringStyle: DisplayLetteringStyle {
-        didSet { defaults.set(displayLetteringStyle.rawValue, forKey: Keys.displayLetteringStyle) }
-    }
-
-    public var bionicReadingEnabled: Bool {
-        didSet { defaults.set(bionicReadingEnabled, forKey: Keys.bionicReading) }
-    }
-
-    public var hapticsEnabled: Bool {
-        didSet { defaults.set(hapticsEnabled, forKey: Keys.hapticsEnabled) }
-    }
-
-    public var activeMemberID: UUID? {
-        didSet { defaults.set(activeMemberID?.uuidString, forKey: Keys.activeMemberID) }
-    }
-
-    public var hasCompletedOnboarding: Bool {
-        didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.hasCompletedOnboarding) }
-    }
-
-    public var vacationBreaks: [VacationBreakWindow] {
-        didSet {
-            if let encoded = try? JSONEncoder().encode(vacationBreaks) {
-                defaults.set(encoded, forKey: Keys.vacationBreaksJSON)
+        public var title: String {
+            switch self {
+            case .low: return "Low"
+            case .medium: return "Steady"
+            case .high: return "High"
             }
         }
     }
 
-    public var themeColorOverrides: [String: ThemeColorOverrides] {
-        didSet {
-            if let encoded = try? JSONEncoder().encode(themeColorOverrides) {
-                defaults.set(encoded, forKey: Keys.themeColorOverridesJSON)
-            }
-        }
+    public var energy: Energy
+    /// How much time there is from the check-in on. `nil` is no limit.
+    public var minutesAvailable: Int?
+    public var checkedInAt: Date
+    /// How long everything done since took. This comes from the history, so it isn't stored.
+    public private(set) var minutesDone = 0
+
+    private enum CodingKeys: String, CodingKey {
+        case energy, minutesAvailable
+        // Before 2.0 this was only the day.
+        case checkedInAt = "dayStart"
     }
 
-    public var customCatalogTemplates: [StarterChoreTemplate] {
-        didSet {
-            if let encoded = try? JSONEncoder().encode(customCatalogTemplates) {
-                defaults.set(encoded, forKey: Keys.customCatalogTemplatesJSON)
-            }
-        }
+    public init(energy: Energy, minutesAvailable: Int?, checkedInAt: Date = .now) {
+        self.energy = energy
+        self.minutesAvailable = minutesAvailable
+        self.checkedInAt = checkedInAt
     }
 
-    public var cloudShareZoneOwnerName: String? {
-        didSet { defaults.set(cloudShareZoneOwnerName, forKey: Keys.cloudShareZoneOwnerName) }
+    /// `nil` is no limit.
+    public var minutesLeft: Int? { minutesAvailable.map { max(0, $0 - minutesDone) } }
+
+    public func isCurrentDay(at now: Date = .now, calendar: Calendar = .current) -> Bool {
+        calendar.isDate(checkedInAt, inSameDayAs: now)
     }
 
-    public var isAcceptedCloudShareParticipant: Bool {
-        didSet { defaults.set(isAcceptedCloudShareParticipant, forKey: Keys.isAcceptedCloudShareParticipant) }
+    /// The same check-in with what someone has done since taken off the time.
+    /// - Parameter memberID: Whose check-in it is. In a home of one that's `nil`, because everything counts.
+    public func counting(_ history: [CompletionRecord], by memberID: UUID?, of chores: [ChoreTask]) -> DailyCapacity {
+        let since = history.filter {
+            $0.completedAt >= checkedInAt && (memberID == nil || $0.completedByMemberID == memberID)
+        }
+        let seconds = since.reduce(0) { total, record in
+            total + record.secondsSpent(on: chores.first { $0.id == record.taskID })
+        }
+        var result = self
+        result.minutesDone = Int((Double(seconds) / 60).rounded(.up))
+        return result
     }
+}
 
-    public var cloudShareURLString: String? {
-        didSet { defaults.set(cloudShareURLString, forKey: Keys.cloudShareURLString) }
-    }
-
-    public init(defaults: UserDefaults = SharedAppGroup.sharedUserDefaults) {
-        self.defaults = defaults
-        self.themePreset = ThemePreset(rawValue: defaults.string(forKey: Keys.themePreset) ?? "") ?? .quietSanctuary
-        self.colorSchemePreference = ColorSchemePreference(rawValue: defaults.string(forKey: Keys.colorScheme) ?? "") ?? .signature
-        self.layoutMode = LayoutUsabilityMode(rawValue: defaults.string(forKey: Keys.layoutMode) ?? "") ?? .spotlightAndRooms
-        self.quietModeEnabled = defaults.object(forKey: Keys.quietModeEnabled) as? Bool ?? false
-        self.iconStylePreference = IconStylePreference(rawValue: defaults.string(forKey: Keys.iconStylePreference) ?? "") ?? .autoTheme
-        self.displayLetteringStyle = DisplayLetteringStyle(rawValue: defaults.string(forKey: Keys.displayLetteringStyle) ?? "") ?? .autoTheme
-        self.bionicReadingEnabled = defaults.object(forKey: Keys.bionicReading) as? Bool ?? false
-        self.hapticsEnabled = defaults.object(forKey: Keys.hapticsEnabled) as? Bool ?? true
-        if let str = defaults.string(forKey: Keys.activeMemberID) {
-            self.activeMemberID = UUID(uuidString: str)
-        } else {
-            self.activeMemberID = nil
-        }
-        self.hasCompletedOnboarding = defaults.bool(forKey: Keys.hasCompletedOnboarding)
-
-        if let data = defaults.data(forKey: Keys.vacationBreaksJSON),
-           let decoded = try? JSONDecoder().decode([VacationBreakWindow].self, from: data) {
-            self.vacationBreaks = decoded
-        } else {
-            self.vacationBreaks = []
-        }
-
-        if let data = defaults.data(forKey: Keys.themeColorOverridesJSON),
-           let decoded = try? JSONDecoder().decode([String: ThemeColorOverrides].self, from: data) {
-            self.themeColorOverrides = decoded
-        } else {
-            self.themeColorOverrides = [:]
-        }
-
-        if let data = defaults.data(forKey: Keys.customCatalogTemplatesJSON),
-           let decoded = try? JSONDecoder().decode([StarterChoreTemplate].self, from: data) {
-            self.customCatalogTemplates = decoded
-        } else {
-            self.customCatalogTemplates = []
-        }
-
-        self.cloudShareZoneOwnerName = defaults.string(forKey: Keys.cloudShareZoneOwnerName)
-        self.isAcceptedCloudShareParticipant = defaults.bool(forKey: Keys.isAcceptedCloudShareParticipant)
-        self.cloudShareURLString = defaults.string(forKey: Keys.cloudShareURLString)
-    }
-
-    // MARK: - Theme Overrides Helpers
-
-    public func colorOverrides(for preset: ThemePreset) -> ThemeColorOverrides {
-        themeColorOverrides[preset.rawValue] ?? ThemeColorOverrides()
-    }
-
-    public func setColorOverrides(_ overrides: ThemeColorOverrides, for preset: ThemePreset) {
-        var copy = themeColorOverrides
-        if overrides.hasAnyCustomization {
-            copy[preset.rawValue] = overrides
-        } else {
-            copy.removeValue(forKey: preset.rawValue)
-        }
-        themeColorOverrides = copy
-    }
-
-    public func resetColorOverrides(for preset: ThemePreset) {
-        var copy = themeColorOverrides
-        copy.removeValue(forKey: preset.rawValue)
-        themeColorOverrides = copy
-    }
-
-    // MARK: - Custom Catalog Helpers
-
-    public func addOrUpdateCustomCatalogTemplate(_ template: StarterChoreTemplate) {
-        var copy = customCatalogTemplates
-        var mutable = template
-        mutable.isCustom = true
-        if let existingIdx = copy.firstIndex(where: { $0.id == mutable.id }) {
-            copy[existingIdx] = mutable
-        } else {
-            copy.insert(mutable, at: 0)
-        }
-        customCatalogTemplates = copy
-    }
-
-    public func removeCustomCatalogTemplate(id: String) {
-        customCatalogTemplates.removeAll { $0.id == id }
-    }
-
-    // MARK: - Vacation Break Helpers
-
-    public func activeVacationBreak(at date: Date = .now) -> VacationBreakWindow? {
-        vacationBreaks
-            .filter { $0.isActive(at: date) }
-            .sorted { $0.endDate > $1.endDate }
-            .first
-    }
-
-    public func nextUpcomingVacationBreak(at date: Date = .now) -> VacationBreakWindow? {
-        vacationBreaks
-            .filter { $0.isUpcoming(at: date) }
-            .sorted { $0.startDate < $1.startDate }
-            .first
-    }
-
-    public func activeOrUpcomingVacationBreaks(at date: Date = .now) -> [VacationBreakWindow] {
-        vacationBreaks
-            .filter { $0.endDate > date }
-            .sorted { $0.startDate < $1.startDate }
-    }
-
-    public func selectThemePreset(_ preset: ThemePreset) {
-        themePreset = preset
-        if preset.signatureIsDark != nil && colorSchemePreference == .system {
-            colorSchemePreference = .signature
-        }
-    }
-
-    public func reloadFromSharedDefaults() {
-        if let preset = ThemePreset(rawValue: defaults.string(forKey: Keys.themePreset) ?? "") {
-            themePreset = preset
-        }
-        if let scheme = ColorSchemePreference(rawValue: defaults.string(forKey: Keys.colorScheme) ?? "") {
-            colorSchemePreference = scheme
-        }
-        if let mode = LayoutUsabilityMode(rawValue: defaults.string(forKey: Keys.layoutMode) ?? "") {
-            layoutMode = mode
-        }
-        quietModeEnabled = defaults.object(forKey: Keys.quietModeEnabled) as? Bool ?? false
-        if let iconPref = IconStylePreference(rawValue: defaults.string(forKey: Keys.iconStylePreference) ?? "") {
-            iconStylePreference = iconPref
-        }
-        if let letteringPref = DisplayLetteringStyle(rawValue: defaults.string(forKey: Keys.displayLetteringStyle) ?? "") {
-            displayLetteringStyle = letteringPref
-        }
-        bionicReadingEnabled = defaults.object(forKey: Keys.bionicReading) as? Bool ?? false
-        hapticsEnabled = defaults.object(forKey: Keys.hapticsEnabled) as? Bool ?? true
-        if let str = defaults.string(forKey: Keys.activeMemberID) {
-            activeMemberID = UUID(uuidString: str)
-        }
-        hasCompletedOnboarding = defaults.bool(forKey: Keys.hasCompletedOnboarding)
-        if let data = defaults.data(forKey: Keys.vacationBreaksJSON),
-           let decoded = try? JSONDecoder().decode([VacationBreakWindow].self, from: data) {
-            vacationBreaks = decoded
-        }
-        if let data = defaults.data(forKey: Keys.themeColorOverridesJSON),
-           let decoded = try? JSONDecoder().decode([String: ThemeColorOverrides].self, from: data) {
-            themeColorOverrides = decoded
-        }
-        if let data = defaults.data(forKey: Keys.customCatalogTemplatesJSON),
-           let decoded = try? JSONDecoder().decode([StarterChoreTemplate].self, from: data) {
-            customCatalogTemplates = decoded
-        }
-        cloudShareZoneOwnerName = defaults.string(forKey: Keys.cloudShareZoneOwnerName)
-        isAcceptedCloudShareParticipant = defaults.bool(forKey: Keys.isAcceptedCloudShareParticipant)
-        cloudShareURLString = defaults.string(forKey: Keys.cloudShareURLString)
+public extension CompletionRecord {
+    /// How long it took: what a timer counted, or else what the chore usually takes.
+    func secondsSpent(on chore: ChoreTask?) -> Int {
+        if let sprintSecondsElapsed, sprintSecondsElapsed > 0 { return sprintSecondsElapsed }
+        return max(1, chore?.estimatedMinutes ?? 5) * 60
     }
 }
